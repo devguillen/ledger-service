@@ -20,3 +20,6 @@ Thumbs.db
 .superpowers/
 *.log
 .env
+
+# jqwik failure database
+.jqwik-database
