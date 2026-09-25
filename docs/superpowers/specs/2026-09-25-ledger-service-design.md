@@ -1,0 +1,308 @@
+# Ledger Service — Design Spec
+
+- **Date:** 2026-09-25
+- **Status:** Approved (autonomous mode; the user delegated all decisions)
+- **Author:** Gabriel C. Guillen
+
+## 1. Goal
+
+A backend-only **digital wallet on a double-entry ledger**, built to the standard a
+big-tech payments team would expect: correct under concurrency, idempotent,
+auditable, observable, and documented. It is a portfolio project. It succeeds if a
+senior reviewer can clone the repo, run `docker compose up`, exercise the API, run
+the test suite, and find every design decision justified in writing.
+
+### In scope
+- Customer accounts per currency; balances in integer minor units.
+- Deposits (external money in), withdrawals (money out), and P2P transfers.
+- Paginated account statement with a running balance.
+- Reversals of posted transactions, done with compensating postings.
+- Two-phase holds: authorize → capture (full or partial) / void / expire.
+- Idempotency on every mutating endpoint (`Idempotency-Key`).
+- JWT authentication (OAuth2 resource server) with owner-based authorization.
+- A transactional outbox that publishes domain events to Kafka.
+- Observability: Prometheus metrics, Grafana dashboard, structured JSON logs,
+  trace ids in logs and error responses, health probes.
+- CI (GitHub Actions), a containerized build, a k6 load test, ADRs, a runbook, and a
+  bilingual README.
+
+### Out of scope (YAGNI)
+Currency exchange, a frontend, multi-region, account freezing/KYC, fees,
+interest, rate limiting (documented as a future gateway concern), and sharded
+hot accounts (documented in an ADR as the scale-out path).
+
+## 2. Architecture
+
+A **modular monolith with hexagonal architecture** (ports & adapters), shipped as a
+single Spring Boot service.
+
+```
+adapters/in/web ──► application (use cases + ports) ──► domain (pure Java)
+adapters/out/persistence ─┐          ▲
+adapters/out/messaging ───┴──────────┘ (implement outbound ports)
+```
+
+- `dev.guillen.ledger.domain` — entities, value objects, invariants, and domain
+  errors. No Spring, no JDBC, no Jackson.
+- `dev.guillen.ledger.application` — use cases (one class per business
+  operation), inbound command records, outbound port interfaces, and
+  transaction boundaries.
+- `dev.guillen.ledger.adapters.in.web` — REST controllers, DTOs, RFC 9457 error
+  mapping, security configuration, and request fingerprinting for idempotency.
+- `dev.guillen.ledger.adapters.out.persistence` — `JdbcClient` implementations of
+  the ports, with explicit SQL.
+- `dev.guillen.ledger.adapters.out.messaging` — the outbox relay and Kafka publisher.
+- `dev.guillen.ledger.config` — wiring, clock, and scheduling.
+
+**ArchUnit tests enforce these rules:** the domain depends on nothing outside
+`java.*`, the application depends only on the domain, and no adapter depends on
+another adapter.
+
+### Stack (pinned in the plan)
+Java 25, Spring Boot 4.1.x, Gradle 9 (Kotlin DSL, wrapper), PostgreSQL 17,
+Flyway, Spring JDBC `JdbcClient` (no JPA), Apache Kafka in KRaft mode, Spring
+Security OAuth2 Resource Server, springdoc-openapi, Micrometer + Prometheus,
+JUnit, AssertJ, Testcontainers 2, jqwik, ArchUnit, Spotless (google-java-format),
+JaCoCo, and k6.
+
+## 3. Domain model
+
+### 3.1 Money and amounts
+- `Money(long minorUnits, Currency currency)`. Arithmetic uses `Math.addExact`
+  and `Math.subtractExact`, so overflow throws instead of wrapping around.
+- API amounts are positive integers in minor units, capped at
+  `1_000_000_000_000` per operation.
+- Supported currencies are BRL, USD, and EUR. Each has a pre-seeded **system
+  settlement account**.
+
+### 3.2 Accounts
+- `id` (UUIDv7), `ownerId` (JWT `sub`; `system` for system accounts), `type`
+  (`CUSTOMER` | `SYSTEM`), `currency`, `balance` (ledger balance), `heldAmount`,
+  and `createdAt`.
+- Every account id a client supplies (deposit target, withdrawal source, transfer
+  source/destination, hold source/destination) must be a `CUSTOMER` account,
+  otherwise `422 INVALID_ACCOUNT_TYPE`. Only the service itself touches system
+  accounts.
+- `availableBalance = balance − heldAmount`.
+- **Sign convention:** each posting carries a signed amount. Credit is `+`,
+  debit is `−`. Customer accounts are platform liabilities, so their balances are
+  ≥ 0. A settlement account represents external money and normally goes
+  negative. System accounts may go negative; customer accounts may not.
+
+### 3.3 Transactions and postings
+- A `Transaction` has `id`, `type` (`DEPOSIT`, `WITHDRAWAL`, `TRANSFER`,
+  `HOLD_CAPTURE`, `REVERSAL`), `description`, `reversesTransactionId?`,
+  `createdAt`, and ≥ 2 `Posting(accountId, signedAmount)`.
+- **Invariant T1:** the postings sum to exactly zero.
+- **Invariant T2:** all postings share the currency of their accounts.
+- **Invariant T3:** a posting amount is never zero.
+- Transactions and postings are **append-only**. Database triggers reject
+  `UPDATE`/`DELETE` on both tables.
+- Each posting stores `balanceAfter` (the account balance after it applied) and a
+  global `seq` (bigserial) used for statement ordering.
+
+| Operation | Postings |
+|---|---|
+| Deposit X to C | settlement −X, C +X |
+| Withdrawal X from C | C −X, settlement +X |
+| Transfer X A→B | A −X, B +X |
+| Capture Y of hold on A → D | A −Y, D +Y |
+| Reversal of T | every posting of T negated |
+
+### 3.4 Holds
+- `Hold` has `id`, `accountId`, `destinationAccountId`, `amount`, `status`
+  (`ACTIVE` | `CAPTURED` | `VOIDED` | `EXPIRED`), `expiresAt`,
+  `captureTransactionId?`, `capturedAmount?`, `createdAt`, and `updatedAt`.
+- **Authorize:** source and destination must be distinct `CUSTOMER` accounts in
+  the request currency. Requires `availableBalance ≥ amount`, then adds `amount`
+  to `heldAmount`. It writes no postings.
+- **Capture(Y), where 0 < Y ≤ amount:** requires `ACTIVE` and `now < expiresAt`.
+  It releases the full hold amount from `heldAmount`, posts a `HOLD_CAPTURE`
+  transaction for Y, and moves the hold to `CAPTURED`. Any uncaptured remainder is
+  released, and only one capture is allowed.
+- **Void:** requires `ACTIVE`. It releases `amount` and moves the hold to `VOIDED`.
+- **Expire:** a scheduled sweeper moves `ACTIVE` holds with `expiresAt ≤ now` to
+  `EXPIRED` and releases them. A capture after `expiresAt` fails with
+  `HOLD_EXPIRED`, even if the sweeper has not run yet.
+- `expiresInSeconds` accepts 60–604800 (7 days) and defaults to 604800.
+- **Invariant H1:** an account's `heldAmount` equals the sum of its `ACTIVE`
+  hold amounts.
+
+### 3.5 Reversals
+- Operator only. The reversal is a `REVERSAL` transaction that negates every
+  posting of the original and sets `reversesTransactionId`.
+- A transaction can be reversed at most once (unique index). Reversals
+  themselves cannot be reversed.
+- If a customer account lacks the available balance to absorb its negated
+  posting, the reversal fails with `INSUFFICIENT_FUNDS`. Customer balances never
+  go negative.
+
+### 3.6 Global invariants (verified by tests and the reconciliation job)
+- **G1:** for each account, `balance == Σ postings.amount`.
+- **G2:** for each currency, `Σ balance of all accounts == 0`.
+- **G3:** for every customer account, `balance ≥ 0` and `balance − heldAmount ≥ 0`.
+  This is also enforced by a DB `CHECK`.
+- **G4:** H1 holds for every account.
+- **T1** is also enforced in the DB by a deferred constraint trigger that runs at
+  commit (defense in depth).
+
+## 4. Consistency and concurrency
+
+- Every mutating use case runs in **one database transaction** at READ COMMITTED.
+- Every involved account is locked with
+  `SELECT … WHERE id = ANY(?) ORDER BY id FOR UPDATE`. Locks are always taken in
+  ascending id order, so two concurrent operations cannot deadlock.
+- Business rules are checked against locked, current rows. Postings, balance
+  updates, the outbox event, and the idempotency record all commit atomically.
+- **Trade-off (ADR-0002):** hot accounts, such as the settlement account on every
+  deposit, serialize. The documented scale-out path is splitting the settlement
+  account into N sub-accounts.
+
+## 5. Idempotency
+
+- Every `POST` requires an `Idempotency-Key` header of 1–255 visible ASCII
+  characters. A missing or invalid key returns `400`.
+- Keys are scoped per caller (`sub`). The web adapter computes a **request
+  fingerprint**, a SHA-256 of method, path, and canonical JSON body.
+- Table `idempotency_keys(caller_id, key, fingerprint, resource_type,
+  resource_id, response_status, created_at)` with PK `(caller_id, key)`.
+- Inside the use case transaction, the service runs
+  `INSERT … ON CONFLICT DO NOTHING`:
+  - **Row inserted:** execute the operation and record the resulting resource.
+  - **Conflict with the same fingerprint:** return the stored resource with the
+    original status code and `Idempotent-Replayed: true`. If the original
+    request is still in flight, Postgres blocks the insert until it commits, so
+    concurrent duplicates also serialize to a single effect.
+  - **Conflict with a different fingerprint:** `422 IDEMPOTENCY_KEY_REUSED`.
+- **Failures are not recorded.** A rejected request (for example
+  `INSUFFICIENT_FUNDS`) rolls back its key along with everything else. It had no
+  side effects, so retrying with the same key re-evaluates it. This is a
+  deliberate deviation from Stripe (ADR-0003).
+- A replay returns the **current** representation of the created resource.
+- Keys older than 24 h are purged by a scheduled job.
+
+## 6. API (v1)
+
+All bodies are JSON. Amounts are integer minor units plus an ISO currency code.
+Errors use `application/problem+json` (RFC 9457).
+
+| Method & path | Scope | Result |
+|---|---|---|
+| `POST /v1/accounts` `{currency}` | `wallet` | `201` Account (owned by caller) |
+| `GET /v1/accounts` | `wallet` | Caller's accounts |
+| `GET /v1/accounts/{id}` | `wallet` (owner) / `ledger:operator` | Account |
+| `GET /v1/accounts/{id}/entries?limit=&cursor=` | owner / operator | Statement page, newest first |
+| `POST /v1/deposits` `{accountId, amount, currency, description?}` | `ledger:operator` | `201` Transaction |
+| `POST /v1/withdrawals` `{accountId, amount, currency, description?}` | owner / operator | `201` Transaction |
+| `POST /v1/transfers` `{sourceAccountId, destinationAccountId, amount, currency, description?}` | source owner / operator | `201` Transaction |
+| `GET /v1/transactions/{id}` | operator, or owner of any posting account | Transaction |
+| `POST /v1/transactions/{id}/reversal` `{reason}` | `ledger:operator` | `201` Transaction |
+| `POST /v1/holds` `{accountId, destinationAccountId, amount, currency, expiresInSeconds?}` | `ledger:operator` | `201` Hold |
+| `GET /v1/holds/{id}` | operator | Hold |
+| `POST /v1/holds/{id}/capture` `{amount}` | `ledger:operator` | `200` Hold |
+| `POST /v1/holds/{id}/void` | `ledger:operator` | `200` Hold |
+
+- **Pagination:** keyset on posting `seq`. `cursor` is an opaque base64url token,
+  `limit` is 1–100 (default 20), and the response is `{items, nextCursor}`.
+- **Authorization:** a non-operator who touches an account they do not own gets
+  `404` (existence is not leaked). Missing or invalid token → `401`. Missing
+  scope → `403`.
+- A transfer to self is rejected (`422 SAME_ACCOUNT`). Destinations must be
+  `CUSTOMER` accounts.
+
+### Error codes
+
+| Code | HTTP |
+|---|---|
+| `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_MISSING` | 400 |
+| `ACCOUNT_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `HOLD_NOT_FOUND` | 404 |
+| `HOLD_NOT_ACTIVE`, `HOLD_EXPIRED`, `TRANSACTION_ALREADY_REVERSED` | 409 |
+| `INSUFFICIENT_FUNDS`, `CURRENCY_MISMATCH`, `UNSUPPORTED_CURRENCY`, `SAME_ACCOUNT`, `INVALID_ACCOUNT_TYPE`, `CAPTURE_EXCEEDS_HOLD`, `REVERSAL_NOT_ALLOWED`, `IDEMPOTENCY_KEY_REUSED` | 422 |
+| `INTERNAL_ERROR` | 500 (generic message; details only in logs) |
+
+Every problem body includes `code` and `traceId`.
+
+## 7. Events (transactional outbox → Kafka)
+
+- Table `outbox_events(id, aggregate_type, aggregate_id, event_type, payload
+  jsonb, created_at, published_at, attempts, last_error)`. Rows are written in the
+  same transaction as the business change.
+- **Relay:** a scheduled poller claims batches with
+  `… WHERE published_at IS NULL ORDER BY created_at, id LIMIT n FOR UPDATE SKIP LOCKED`,
+  so it is safe to run on several instances. It publishes synchronously to topic
+  `ledger.events.v1` with key `aggregate_id`, then marks rows published. If a
+  publish fails, the relay increments `attempts`, records `last_error`, and stops
+  the batch to preserve order.
+- **Delivery is at-least-once.** Headers carry `event-id` and `event-type` so
+  consumers can deduplicate.
+- **Events:** `AccountOpened`, `TransactionPosted` (all postings included; it also
+  covers reversals and captures), `HoldAuthorized`, `HoldCaptured`,
+  `HoldVoided`, and `HoldExpired`.
+- Envelope: `{eventId, eventType, occurredAt, aggregateType, aggregateId, data}`.
+- Published rows older than 7 days are purged.
+- **Metric:** `ledger.outbox.pending` (gauge).
+
+## 8. Security
+
+- The service is an OAuth2 resource server that validates JWTs (issuer,
+  signature, and expiry).
+- **Local development:** `docker compose` runs `mock-oauth2-server` as the issuer.
+- **Tests:** tests sign real JWTs with an in-test RSA key.
+- Scopes come from the `scope` claim and map to `SCOPE_wallet` and
+  `SCOPE_ledger:operator`.
+- The service is stateless, with CSRF disabled (no cookies).
+- Actuator runs on a separate management port (`8081`) intended for internal
+  networks only. Only `health`, `info`, and `prometheus` are exposed.
+- The container runs as non-root. Secrets come from environment variables.
+
+## 9. Observability and operations
+
+- **Metrics:** HTTP server metrics, `ledger.transactions.posted{type}`,
+  `ledger.holds{event}`, `ledger.outbox.pending`, and
+  `ledger.reconciliation.mismatches`.
+- **Grafana:** a dashboard is provisioned in compose.
+- **Logs:** structured JSON (ECS) in the container, with `traceId` and `spanId`.
+- **Tracing:** Micrometer Tracing with OpenTelemetry (W3C propagation). The trace
+  id appears in every log line and in every problem response body (`traceId`).
+- **Reconciliation job:** scheduled; checks G1–G4, logs every mismatch at ERROR,
+  and sets the mismatch gauge.
+- **Scheduled jobs:** outbox relay, hold expiry, reconciliation, and cleanup.
+  Every job is safe on multiple instances (row locks / SKIP LOCKED, or read-only).
+- **Probes:** liveness and readiness.
+- **Shutdown:** graceful.
+
+## 10. Testing strategy
+
+| Level | What | Tooling |
+|---|---|---|
+| Unit | Money, posting validation, hold state machine, UUIDv7, cursor codec, fingerprint | JUnit + AssertJ |
+| Property | Random sequences of transfers/holds/captures/voids/reversals preserve T1, G1–G4 | jqwik |
+| Architecture | Layer dependency rules | ArchUnit |
+| Integration | Each endpoint end-to-end over HTTP with real JWTs, Postgres, Kafka | Testcontainers + Spring Boot test |
+| Concurrency | Double-spend (exactly N succeed), idempotency races (exactly one effect), random transfer storm then global invariants hold | Integration + executors |
+| Events | Outbox rows reach Kafka with correct envelope | Kafka consumer in test |
+| DB guards | Append-only triggers, CHECK constraints, deferred sum-zero trigger | Direct SQL in tests |
+| Load | Transfer throughput/latency; results documented | k6 (not in CI) |
+
+**Coverage gate:** JaCoCo line coverage ≥ 85% overall, excluding generated code and
+configuration classes.
+
+## 11. Delivery
+
+- `Dockerfile`: multi-stage build, layered jar, JRE 25 runtime, non-root user,
+  and a healthcheck.
+- `docker-compose.yml`: postgres, kafka, mock-oauth2-server, ledger-service,
+  prometheus, and grafana.
+- **GitHub Actions:** `./gradlew check` (spotless, tests, jacoco gate, archunit)
+  and a CodeQL workflow. Dependabot covers gradle, docker, and actions.
+- **Docs:** `README.md` + `README.pt-BR.md`, `docs/architecture.md` (Mermaid
+  diagrams), ADRs under `docs/adr/`, `docs/runbook.md`, and `docs/load-test.md`.
+
+## 12. ADRs to write
+
+1. Hexagonal modular monolith over microservices.
+2. Pessimistic row locking with ordered lock acquisition.
+3. Idempotency semantics (success-only recording, current-state replay).
+4. Signed-amount double-entry model and integer minor units.
+5. Transactional outbox with SKIP LOCKED relay, at-least-once delivery.
+6. Spring JDBC over JPA.
