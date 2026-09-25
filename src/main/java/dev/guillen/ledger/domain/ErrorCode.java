@@ -1,0 +1,21 @@
+package dev.guillen.ledger.domain;
+
+/** Stable, client-facing business error codes. Transport status mapping lives in the adapters. */
+public enum ErrorCode {
+  VALIDATION_FAILED,
+  IDEMPOTENCY_KEY_MISSING,
+  ACCOUNT_NOT_FOUND,
+  TRANSACTION_NOT_FOUND,
+  HOLD_NOT_FOUND,
+  HOLD_NOT_ACTIVE,
+  HOLD_EXPIRED,
+  TRANSACTION_ALREADY_REVERSED,
+  INSUFFICIENT_FUNDS,
+  CURRENCY_MISMATCH,
+  UNSUPPORTED_CURRENCY,
+  SAME_ACCOUNT,
+  INVALID_ACCOUNT_TYPE,
+  CAPTURE_EXCEEDS_HOLD,
+  REVERSAL_NOT_ALLOWED,
+  IDEMPOTENCY_KEY_REUSED
+}
