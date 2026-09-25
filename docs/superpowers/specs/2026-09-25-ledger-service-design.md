@@ -165,12 +165,13 @@ JaCoCo, and k6.
 - Keys are scoped per caller (`sub`). The web adapter computes a **request
   fingerprint**, a SHA-256 of method, path, and canonical JSON body.
 - Table `idempotency_keys(caller_id, key, fingerprint, resource_type,
-  resource_id, response_status, created_at)` with PK `(caller_id, key)`.
+  resource_id, created_at)` with PK `(caller_id, key)`. Every endpoint has a fixed
+  success status, so the status is not stored.
 - Inside the use case transaction, the service runs
   `INSERT … ON CONFLICT DO NOTHING`:
   - **Row inserted:** execute the operation and record the resulting resource.
   - **Conflict with the same fingerprint:** return the stored resource with the
-    original status code and `Idempotent-Replayed: true`. If the original
+    endpoint's success status and `Idempotent-Replayed: true`. If the original
     request is still in flight, Postgres blocks the insert until it commits, so
     concurrent duplicates also serialize to a single effect.
   - **Conflict with a different fingerprint:** `422 IDEMPOTENCY_KEY_REUSED`.
