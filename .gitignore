@@ -1,0 +1,22 @@
+# Build
+.gradle/
+build/
+out/
+bin/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local tooling
+.superpowers/
+*.log
+.env
