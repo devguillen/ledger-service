@@ -25,6 +25,10 @@ public class TestcontainersConfig {
     KAFKA.start();
   }
 
+  public static String kafkaBootstrapServers() {
+    return KAFKA.getBootstrapServers();
+  }
+
   @Bean
   @ServiceConnection
   PostgreSQLContainer postgres() {
