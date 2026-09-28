@@ -1,0 +1,122 @@
+package dev.guillen.ledger.adapters.out.persistence;
+
+import static dev.guillen.ledger.adapters.out.persistence.SqlTypes.instant;
+import static dev.guillen.ledger.adapters.out.persistence.SqlTypes.timestamp;
+import static dev.guillen.ledger.adapters.out.persistence.SqlTypes.uuid;
+
+import dev.guillen.ledger.application.port.AccountRepository;
+import dev.guillen.ledger.domain.CurrencyCode;
+import dev.guillen.ledger.domain.account.Account;
+import dev.guillen.ledger.domain.account.AccountId;
+import dev.guillen.ledger.domain.account.AccountType;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class JdbcAccountRepository implements AccountRepository {
+
+  private static final String SELECT =
+      "SELECT id, owner_id, type, currency, balance, held_amount, created_at FROM accounts ";
+
+  private final JdbcClient jdbc;
+
+  JdbcAccountRepository(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  @Override
+  public void insert(Account account) {
+    jdbc.sql(
+            """
+            INSERT INTO accounts (id, owner_id, type, currency, balance, held_amount, created_at, updated_at)
+            VALUES (:id, :ownerId, :type, :currency, :balance, :held, :createdAt, :createdAt)
+            """)
+        .param("id", account.id().value())
+        .param("ownerId", account.ownerId())
+        .param("type", account.type().name())
+        .param("currency", account.currency().name())
+        .param("balance", account.balance())
+        .param("held", account.heldAmount())
+        .param("createdAt", timestamp(account.createdAt()))
+        .update();
+  }
+
+  @Override
+  public Optional<Account> findById(AccountId id) {
+    return jdbc.sql(SELECT + "WHERE id = :id")
+        .param("id", id.value())
+        .query(JdbcAccountRepository::map)
+        .optional();
+  }
+
+  @Override
+  public List<Account> findAllByIds(Collection<AccountId> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(SELECT + "WHERE id IN (:ids) ORDER BY id")
+        .param("ids", uuids(ids))
+        .query(JdbcAccountRepository::map)
+        .list();
+  }
+
+  @Override
+  public List<Account> findByOwner(String ownerId) {
+    return jdbc.sql(SELECT + "WHERE owner_id = :ownerId ORDER BY created_at, id")
+        .param("ownerId", ownerId)
+        .query(JdbcAccountRepository::map)
+        .list();
+  }
+
+  @Override
+  public Map<AccountId, Account> lockAll(Collection<AccountId> ids) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    // ORDER BY before FOR UPDATE makes every caller acquire row locks in the same order.
+    List<Account> locked =
+        jdbc.sql(SELECT + "WHERE id IN (:ids) ORDER BY id FOR UPDATE")
+            .param("ids", uuids(ids))
+            .query(JdbcAccountRepository::map)
+            .list();
+    Map<AccountId, Account> byId = new LinkedHashMap<>();
+    locked.forEach(account -> byId.put(account.id(), account));
+    return byId;
+  }
+
+  @Override
+  public void saveBalances(Collection<Account> accounts) {
+    for (Account account : accounts) {
+      jdbc.sql(
+              "UPDATE accounts SET balance = :balance, held_amount = :held, updated_at = now() "
+                  + "WHERE id = :id")
+          .param("balance", account.balance())
+          .param("held", account.heldAmount())
+          .param("id", account.id().value())
+          .update();
+    }
+  }
+
+  private static List<UUID> uuids(Collection<AccountId> ids) {
+    return ids.stream().map(AccountId::value).distinct().toList();
+  }
+
+  private static Account map(ResultSet rs, int row) throws SQLException {
+    return Account.restore(
+        new AccountId(uuid(rs, "id")),
+        rs.getString("owner_id"),
+        AccountType.valueOf(rs.getString("type")),
+        CurrencyCode.valueOf(rs.getString("currency")),
+        rs.getLong("balance"),
+        rs.getLong("held_amount"),
+        instant(rs, "created_at"));
+  }
+}

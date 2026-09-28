@@ -1,8 +1,8 @@
-# Build
-.gradle/
-build/
-out/
-bin/
+# Build (anchored: an unanchored out/ would also ignore src/**/adapters/out/)
+/.gradle/
+/build/
+/out/
+/bin/
 
 # IDE
 .idea/
