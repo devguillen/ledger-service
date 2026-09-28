@@ -12,8 +12,16 @@ public final class AccessPolicy {
 
   private AccessPolicy() {}
 
+  /**
+   * Operators see everything; anyone else sees only customer accounts they own. The type check
+   * matters: system accounts have a reserved owner id that a token subject could collide with.
+   */
+  public static boolean canAccess(Caller caller, Account account) {
+    return caller.operator() || (account.isCustomer() && account.isOwnedBy(caller.subject()));
+  }
+
   public static void requireAccountAccess(Caller caller, Account account) {
-    if (!caller.operator() && !account.isOwnedBy(caller.subject())) {
+    if (!canAccess(caller, account)) {
       throw accountNotFound(account.id().toString());
     }
   }

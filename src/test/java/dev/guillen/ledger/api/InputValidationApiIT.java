@@ -35,6 +35,13 @@ class InputValidationApiIT extends IntegrationTest {
         Arguments.of(
             "description too long",
             body("10", "\"BRL\"", ",\"description\":\"" + "x".repeat(501) + "\"")),
+        // JSON-escaped (\\u0000 in the JSON text): valid JSON that decodes to a control character.
+        Arguments.of(
+            "description with a NUL character",
+            body("10", "\"BRL\"", ",\"description\":\"rent\\u0000\"")),
+        Arguments.of(
+            "description with a control character",
+            body("10", "\"BRL\"", ",\"description\":\"rent\\u0007\"")),
         Arguments.of("broken JSON", "{\"sourceAccountId\":\"%s\",\"destinationAccountId\":\"%s\","),
         Arguments.of("empty body", ""),
         Arguments.of(

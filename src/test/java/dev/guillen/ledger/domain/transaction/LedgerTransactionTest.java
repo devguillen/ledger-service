@@ -117,6 +117,16 @@ class LedgerTransactionTest {
   }
 
   @Test
+  void descriptionsCannotContainControlCharacters() {
+    assertRejected(
+        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "rent\u0000", NOW),
+        ErrorCode.VALIDATION_FAILED);
+    assertRejected(
+        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "line\nbreak", NOW),
+        ErrorCode.VALIDATION_FAILED);
+  }
+
+  @Test
   void postingsMustBalanceToZero() {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> newTx(List.of(new Posting(alice.id(), -100), new Posting(bob.id(), 99))));

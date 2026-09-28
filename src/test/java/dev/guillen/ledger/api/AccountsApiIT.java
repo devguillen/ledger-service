@@ -129,6 +129,20 @@ class AccountsApiIT extends IntegrationTest {
   }
 
   @Test
+  void aTokenWhoseSubjectIsTheReservedSystemOwnerSeesNoPlatformAccounts() {
+    String system = TestJwts.token("system", TestJwts.WALLET);
+    String settlement = "00000000-0000-7000-8000-000000000986";
+    UUID customer = api().openAccount(alice, "BRL").id();
+    UUID deposit = api().deposit(customer, 500, "BRL").id();
+
+    assertThat(api().get("/v1/accounts", system).body()).isEmpty();
+    assertThat(api().get("/v1/accounts/" + settlement, system).status()).isEqualTo(404);
+    assertThat(api().get("/v1/accounts/" + settlement + "/entries", system).status())
+        .isEqualTo(404);
+    assertThat(api().get("/v1/transactions/" + deposit, system).status()).isEqualTo(404);
+  }
+
+  @Test
   void listingReturnsOnlyTheCallersAccounts() {
     UUID brl = api().openAccount(alice, "BRL").id();
     UUID eur = api().openAccount(alice, "EUR").id();

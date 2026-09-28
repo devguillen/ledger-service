@@ -175,6 +175,27 @@ class HoldTest {
   }
 
   @Test
+  void captureAfterTheSweeperExpiredTheHoldIsStillReportedAsExpired() {
+    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    hold.expire(payer, NOW.plus(ONE_HOUR));
+
+    assertRejected(
+        () -> hold.capture(100, txId(), payer, merchant, NOW.plus(ONE_HOUR)),
+        ErrorCode.HOLD_EXPIRED);
+  }
+
+  @Test
+  void voidAtOrAfterExpiryIsReportedAsExpiredWhetherOrNotTheSweeperRan() {
+    Hold unswept = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold swept = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    swept.expire(payer, NOW.plus(ONE_HOUR));
+
+    assertRejected(() -> unswept.voidHold(payer, NOW.plus(ONE_HOUR)), ErrorCode.HOLD_EXPIRED);
+    assertRejected(() -> swept.voidHold(payer, NOW.plus(ONE_HOUR)), ErrorCode.HOLD_EXPIRED);
+    assertThat(unswept.status()).isEqualTo(HoldStatus.ACTIVE);
+  }
+
+  @Test
   void voidingReleasesTheFunds() {
     Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
 

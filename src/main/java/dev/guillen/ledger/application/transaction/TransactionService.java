@@ -1,5 +1,6 @@
 package dev.guillen.ledger.application.transaction;
 
+import dev.guillen.ledger.application.AccessPolicy;
 import dev.guillen.ledger.application.Caller;
 import dev.guillen.ledger.application.idempotency.IdempotencyRequest;
 import dev.guillen.ledger.application.idempotency.IdempotencyService;
@@ -57,7 +58,7 @@ public final class TransactionService {
     LedgerTransaction tx = transactions.findById(id).orElseThrow(() -> notFound(id));
     if (!caller.operator()
         && accounts.findAllByIds(tx.accountIds()).stream()
-            .noneMatch(account -> account.isOwnedBy(caller.subject()))) {
+            .noneMatch(account -> AccessPolicy.canAccess(caller, account))) {
       throw notFound(id);
     }
     return details(id.value());

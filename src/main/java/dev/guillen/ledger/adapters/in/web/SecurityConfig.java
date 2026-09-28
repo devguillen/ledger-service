@@ -4,9 +4,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.config.Customizer;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
@@ -49,7 +52,7 @@ class SecurityConfig {
         .oauth2ResourceServer(
             oauth ->
                 oauth
-                    .jwt(Customizer.withDefaults())
+                    .jwt(jwt -> jwt.jwtAuthenticationConverter(SecurityConfig::authenticate))
                     .authenticationEntryPoint(problemEntryPoint)
                     .accessDeniedHandler(problemAccessDeniedHandler))
         .exceptionHandling(
@@ -58,6 +61,24 @@ class SecurityConfig {
                     .authenticationEntryPoint(problemEntryPoint)
                     .accessDeniedHandler(problemAccessDeniedHandler));
     return http.build();
+  }
+
+  private static final JwtAuthenticationConverter SCOPES = new JwtAuthenticationConverter();
+  private static final int MAX_SUBJECT_LENGTH = 255;
+
+  /**
+   * The subject becomes the account owner and idempotency scope, so a token without a usable one is
+   * rejected as unauthenticated rather than failing later.
+   */
+  static AbstractAuthenticationToken authenticate(Jwt jwt) {
+    String subject = jwt.getSubject();
+    if (subject == null
+        || subject.isBlank()
+        || subject.length() > MAX_SUBJECT_LENGTH
+        || subject.chars().anyMatch(Character::isISOControl)) {
+      throw new InvalidBearerTokenException("The token subject is missing or invalid");
+    }
+    return SCOPES.convert(jwt);
   }
 
   @Bean

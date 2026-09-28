@@ -116,6 +116,8 @@ class HoldsApiIT extends IntegrationTest {
     assertThat(api().get("/v1/holds/" + hold, operator).text("status")).isEqualTo("EXPIRED");
     assertThat(api().get("/v1/accounts/" + from, payer).number("availableBalance"))
         .isEqualTo(10_000);
+    assertThat(capture(hold, 4_000).code()).isEqualTo("HOLD_EXPIRED");
+    assertThat(voidHold(hold).code()).isEqualTo("HOLD_EXPIRED");
   }
 
   @Test

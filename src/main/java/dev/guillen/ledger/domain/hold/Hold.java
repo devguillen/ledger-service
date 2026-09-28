@@ -142,10 +142,7 @@ public final class Hold {
       throw new IllegalArgumentException(
           "Hold " + id + " pays into " + destinationAccountId + ", not " + destination.id());
     }
-    requireActive();
-    if (isExpiredAt(now)) {
-      throw new LedgerException(ErrorCode.HOLD_EXPIRED, "Hold " + id + " expired at " + expiresAt);
-    }
+    requireOpen(now);
     if (captureAmount < 1) {
       throw new LedgerException(ErrorCode.VALIDATION_FAILED, "Capture amount must be positive");
     }
@@ -167,7 +164,7 @@ public final class Hold {
 
   public void voidHold(Account source, Instant now) {
     requireSource(source);
-    requireActive();
+    requireOpen(now);
     source.releaseHold(amount);
     status = HoldStatus.VOIDED;
     updatedAt = now;
@@ -194,7 +191,14 @@ public final class Hold {
     }
   }
 
-  private void requireActive() {
+  /**
+   * A hold past its deadline answers {@code HOLD_EXPIRED} whether or not the sweeper has marked it
+   * yet, so clients see the same result regardless of sweeper timing.
+   */
+  private void requireOpen(Instant now) {
+    if (status == HoldStatus.EXPIRED || (status == HoldStatus.ACTIVE && isExpiredAt(now))) {
+      throw new LedgerException(ErrorCode.HOLD_EXPIRED, "Hold " + id + " expired at " + expiresAt);
+    }
     if (status != HoldStatus.ACTIVE) {
       throw new LedgerException(ErrorCode.HOLD_NOT_ACTIVE, "Hold " + id + " is " + status);
     }

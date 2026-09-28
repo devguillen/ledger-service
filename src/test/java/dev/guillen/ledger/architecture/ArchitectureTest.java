@@ -9,7 +9,10 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-/** Enforces the hexagonal dependency rule: adapters → application → domain, never backwards. */
+/**
+ * Enforces the hexagonal dependency rule: adapters → application → domain, never backwards. Rules
+ * fail on an empty layer, so a layer that silently disappears from the build is caught too.
+ */
 @AnalyzeClasses(
     packages = "dev.guillen.ledger",
     importOptions = ImportOption.DoNotIncludeTests.class)
@@ -22,8 +25,7 @@ class ArchitectureTest {
           .resideInAPackage("dev.guillen.ledger.domain..")
           .should()
           .onlyDependOnClassesThat()
-          .resideInAnyPackage("java..", "dev.guillen.ledger.domain..")
-          .allowEmptyShould(true);
+          .resideInAnyPackage("java..", "dev.guillen.ledger.domain..");
 
   @ArchTest
   static final ArchRule applicationDependsOnlyOnDomain =
@@ -36,8 +38,7 @@ class ArchitectureTest {
               "java..",
               "org.slf4j..",
               "dev.guillen.ledger.domain..",
-              "dev.guillen.ledger.application..")
-          .allowEmptyShould(true);
+              "dev.guillen.ledger.application..");
 
   @ArchTest
   static final ArchRule inboundAdaptersDoNotReachOutboundAdapters =
@@ -46,8 +47,7 @@ class ArchitectureTest {
           .resideInAPackage("dev.guillen.ledger.adapters.in..")
           .should()
           .dependOnClassesThat()
-          .resideInAPackage("dev.guillen.ledger.adapters.out..")
-          .allowEmptyShould(true);
+          .resideInAPackage("dev.guillen.ledger.adapters.out..");
 
   @ArchTest
   static final ArchRule outboundAdaptersDoNotReachInboundAdapters =
@@ -56,14 +56,9 @@ class ArchitectureTest {
           .resideInAPackage("dev.guillen.ledger.adapters.out..")
           .should()
           .dependOnClassesThat()
-          .resideInAPackage("dev.guillen.ledger.adapters.in..")
-          .allowEmptyShould(true);
+          .resideInAPackage("dev.guillen.ledger.adapters.in..");
 
   @ArchTest
   static final ArchRule outboundAdaptersAreIndependent =
-      slices()
-          .matching("dev.guillen.ledger.adapters.out.(*)..")
-          .should()
-          .notDependOnEachOther()
-          .allowEmptyShould(true);
+      slices().matching("dev.guillen.ledger.adapters.out.(*)..").should().notDependOnEachOther();
 }

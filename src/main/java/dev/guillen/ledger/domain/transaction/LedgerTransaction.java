@@ -56,6 +56,10 @@ public record LedgerTransaction(
           ErrorCode.VALIDATION_FAILED,
           "Description must be at most " + MAX_DESCRIPTION_LENGTH + " characters");
     }
+    if (description != null && description.chars().anyMatch(Character::isISOControl)) {
+      throw new LedgerException(
+          ErrorCode.VALIDATION_FAILED, "Description must not contain control characters");
+    }
     if ((type == TransactionType.REVERSAL) != (reverses != null)) {
       throw new IllegalArgumentException("Only reversals reference another transaction");
     }

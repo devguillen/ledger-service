@@ -75,7 +75,9 @@ public final class AccountService {
   }
 
   public List<Account> listMine(Caller caller) {
-    return accounts.findByOwner(caller.subject());
+    return accounts.findByOwner(caller.subject()).stream()
+        .filter(account -> AccessPolicy.canAccess(caller, account))
+        .toList();
   }
 
   /** Newest entries first; pass the previous page's {@code nextBeforeSeq} to continue. */

@@ -163,27 +163,39 @@ class ConcurrencyIT extends IntegrationTest {
   }
 
   @Test
-  void racingVoidsAndTheExpirySweeperResolveToExactlyOneOutcome() throws Exception {
+  void afterTheDeadlineOnlyTheSweeperCanEndAHoldHoweverTheCallsRace() throws Exception {
     String payer = TestJwts.wallet();
     UUID from = api().fundedAccount(payer, "BRL", 5_000);
     UUID to = api().openAccount(TestJwts.wallet(), "BRL").id();
     UUID hold = authorize(from, to, 1_000, 60).id();
     clock.advance(Duration.ofSeconds(61));
 
-    List<Callable<Integer>> tasks = new ArrayList<>();
+    List<Callable<Object>> tasks = new ArrayList<>();
     for (int i = 0; i < 15; i++) {
-      tasks.add(
-          i % 3 == 0
-              ? () -> holdService.expireDue(1_000)
-              : () -> api().post("/v1/holds/" + hold + "/void", operator, null).status());
+      switch (i % 3) {
+        case 0 -> tasks.add(() -> holdService.expireDue(1_000));
+        case 1 -> tasks.add(() -> api().post("/v1/holds/" + hold + "/void", operator, null));
+        default ->
+            tasks.add(
+                () ->
+                    api()
+                        .post("/v1/holds/" + hold + "/capture", operator, Map.of("amount", 1_000)));
+      }
     }
-    List<Integer> results = run(tasks);
+    List<Object> results = run(tasks);
 
-    String outcome = api().get("/v1/holds/" + hold, operator).text("status");
-    long successfulVoids = results.stream().filter(status -> status == 200).count();
-    assertThat(outcome).isIn("VOIDED", "EXPIRED");
-    assertThat(successfulVoids).isEqualTo(outcome.equals("VOIDED") ? 1 : 0);
-    assertThat(api().get("/v1/accounts/" + from, payer).number("heldAmount")).isZero();
+    assertThat(results)
+        .filteredOn(Api.Response.class::isInstance)
+        .map(Api.Response.class::cast)
+        .allSatisfy(
+            response -> {
+              assertThat(response.status()).isEqualTo(409);
+              assertThat(response.code()).isEqualTo("HOLD_EXPIRED");
+            });
+    assertThat(api().get("/v1/holds/" + hold, operator).text("status")).isEqualTo("EXPIRED");
+    Api.Response account = api().get("/v1/accounts/" + from, payer);
+    assertThat(account.number("heldAmount")).isZero();
+    assertThat(account.number("balance")).isEqualTo(5_000);
     assertThat(reconciliation.reconcile().mismatches()).isEmpty();
   }
 
