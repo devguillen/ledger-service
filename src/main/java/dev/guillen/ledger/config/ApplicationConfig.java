@@ -11,6 +11,7 @@ import dev.guillen.ledger.application.port.LedgerMetrics;
 import dev.guillen.ledger.application.port.TransactionRepository;
 import dev.guillen.ledger.application.port.TransactionRunner;
 import dev.guillen.ledger.application.posting.PostingService;
+import dev.guillen.ledger.application.transaction.TransactionService;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,6 +54,20 @@ class ApplicationConfig {
       LedgerMetrics metrics,
       Clock clock) {
     return new MovementService(
+        accounts, transactions, posting, idempotency, runner, ids, metrics, clock);
+  }
+
+  @Bean
+  TransactionService transactionService(
+      AccountRepository accounts,
+      TransactionRepository transactions,
+      PostingService posting,
+      IdempotencyService idempotency,
+      TransactionRunner runner,
+      IdGenerator ids,
+      LedgerMetrics metrics,
+      Clock clock) {
+    return new TransactionService(
         accounts, transactions, posting, idempotency, runner, ids, metrics, clock);
   }
 }
