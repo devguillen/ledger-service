@@ -1,0 +1,75 @@
+package dev.guillen.ledger.reconciliation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.guillen.ledger.application.reconciliation.Mismatch;
+import dev.guillen.ledger.application.reconciliation.ReconciliationReport;
+import dev.guillen.ledger.application.reconciliation.ReconciliationService;
+import dev.guillen.ledger.support.IntegrationTest;
+import dev.guillen.ledger.support.TestJwts;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+class ReconciliationIT extends IntegrationTest {
+
+  @Autowired ReconciliationService reconciliation;
+  @Autowired JdbcClient jdbc;
+
+  @Test
+  void aConsistentLedgerReconcilesCleanly() {
+    String alice = TestJwts.wallet();
+    UUID from = api().fundedAccount(alice, "USD", 5_000);
+    UUID to = api().openAccount(TestJwts.wallet(), "USD").id();
+    api().transfer(alice, from, to, 1_234, "USD");
+
+    ReconciliationReport report = reconciliation.reconcile();
+
+    assertThat(report.mismatches()).isEmpty();
+    assertThat(report.clean()).isTrue();
+  }
+
+  @Test
+  void aBalanceThatDisagreesWithItsPostingsIsReported() {
+    UUID account = api().fundedAccount(TestJwts.wallet(), "EUR", 1_000);
+    corruptBalance(account, 7);
+    try {
+      ReconciliationReport report = reconciliation.reconcile();
+
+      assertThat(report.clean()).isFalse();
+      assertThat(report.mismatches())
+          .extracting(Mismatch::invariant, Mismatch::subject)
+          .contains(
+              org.assertj.core.groups.Tuple.tuple("BALANCE_EQUALS_POSTINGS", account.toString()),
+              org.assertj.core.groups.Tuple.tuple("CURRENCY_TOTAL_IS_ZERO", "EUR"));
+    } finally {
+      corruptBalance(account, -7);
+    }
+    assertThat(reconciliation.reconcile().clean()).isTrue();
+  }
+
+  @Test
+  void heldFundsWithoutAnActiveHoldAreReported() {
+    UUID account = api().fundedAccount(TestJwts.wallet(), "BRL", 1_000);
+    setHeld(account, 250);
+    try {
+      assertThat(reconciliation.reconcile().mismatches())
+          .extracting(Mismatch::invariant, Mismatch::subject)
+          .contains(
+              org.assertj.core.groups.Tuple.tuple("HELD_EQUALS_ACTIVE_HOLDS", account.toString()));
+    } finally {
+      setHeld(account, 0);
+    }
+  }
+
+  private void corruptBalance(UUID account, long delta) {
+    jdbc.sql("UPDATE accounts SET balance = balance + ? WHERE id = ?")
+        .params(delta, account)
+        .update();
+  }
+
+  private void setHeld(UUID account, long held) {
+    jdbc.sql("UPDATE accounts SET held_amount = ? WHERE id = ?").params(held, account).update();
+  }
+}

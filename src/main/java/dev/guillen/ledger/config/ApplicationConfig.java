@@ -10,9 +10,11 @@ import dev.guillen.ledger.application.port.HoldRepository;
 import dev.guillen.ledger.application.port.IdGenerator;
 import dev.guillen.ledger.application.port.IdempotencyRepository;
 import dev.guillen.ledger.application.port.LedgerMetrics;
+import dev.guillen.ledger.application.port.ReconciliationQueries;
 import dev.guillen.ledger.application.port.TransactionRepository;
 import dev.guillen.ledger.application.port.TransactionRunner;
 import dev.guillen.ledger.application.posting.PostingService;
+import dev.guillen.ledger.application.reconciliation.ReconciliationService;
 import dev.guillen.ledger.application.transaction.TransactionService;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -86,5 +88,10 @@ class ApplicationConfig {
       Clock clock) {
     return new HoldService(
         accounts, holds, posting, idempotency, runner, ids, outbox, metrics, clock);
+  }
+
+  @Bean
+  ReconciliationService reconciliationService(ReconciliationQueries queries, Clock clock) {
+    return new ReconciliationService(queries, clock);
   }
 }
