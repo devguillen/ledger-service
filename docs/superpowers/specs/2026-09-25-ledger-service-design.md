@@ -120,10 +120,12 @@ JaCoCo, and k6.
   It releases the full hold amount from `heldAmount`, posts a `HOLD_CAPTURE`
   transaction for Y, and moves the hold to `CAPTURED`. Any uncaptured remainder is
   released, and only one capture is allowed.
-- **Void:** requires `ACTIVE`. It releases `amount` and moves the hold to `VOIDED`.
+- **Void:** requires `ACTIVE` and `now < expiresAt`. It releases `amount` and moves
+  the hold to `VOIDED`.
 - **Expire:** a scheduled sweeper moves `ACTIVE` holds with `expiresAt ≤ now` to
-  `EXPIRED` and releases them. A capture after `expiresAt` fails with
-  `HOLD_EXPIRED`, even if the sweeper has not run yet.
+  `EXPIRED` and releases them. At or after `expiresAt`, capture and void both fail
+  with `HOLD_EXPIRED`, whether or not the sweeper has run yet (amended after code
+  review round 1). The response never depends on sweeper timing.
 - `expiresInSeconds` accepts 60–604800 (7 days) and defaults to 604800.
 - **Invariant H1:** an account's `heldAmount` equals the sum of its `ACTIVE`
   hold amounts.
@@ -205,9 +207,17 @@ Errors use `application/problem+json` (RFC 9457).
 
 - **Pagination:** keyset on posting `seq`. `cursor` is an opaque base64url token,
   `limit` is 1–100 (default 20), and the response is `{items, nextCursor}`.
-- **Authorization:** a non-operator who touches an account they do not own gets
-  `404` (existence is not leaked). Missing or invalid token → `401`. Missing
-  scope → `403`.
+- **Authorization:** a non-operator sees only `CUSTOMER` accounts they own. The
+  type check matters because system accounts carry the reserved owner id `system`,
+  which a token subject could collide with. Touching any other account gives
+  `404` (existence is not leaked).
+- **Authentication failures:**
+  - A missing or invalid token → `401 UNAUTHENTICATED`. Invalid includes a
+    missing, blank, over-255-character or control-character `sub`.
+  - A missing scope → `403 ACCESS_DENIED`.
+  - These two codes are web-level and are not part of the domain's `ErrorCode`.
+- **Free text** (`description`, `reason`) must not contain control characters
+  (`400 VALIDATION_FAILED`).
 - A transfer to self is rejected (`422 SAME_ACCOUNT`). Destinations must be
   `CUSTOMER` accounts.
 
@@ -216,7 +226,9 @@ Errors use `application/problem+json` (RFC 9457).
 | Code | HTTP |
 |---|---|
 | `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_MISSING` | 400 |
-| `ACCOUNT_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `HOLD_NOT_FOUND` | 404 |
+| `UNAUTHENTICATED` | 401 |
+| `ACCESS_DENIED` | 403 |
+| `ACCOUNT_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `HOLD_NOT_FOUND`, `NOT_FOUND` (unknown route) | 404 |
 | `HOLD_NOT_ACTIVE`, `HOLD_EXPIRED`, `TRANSACTION_ALREADY_REVERSED` | 409 |
 | `INSUFFICIENT_FUNDS`, `CURRENCY_MISMATCH`, `UNSUPPORTED_CURRENCY`, `SAME_ACCOUNT`, `INVALID_ACCOUNT_TYPE`, `CAPTURE_EXCEEDS_HOLD`, `REVERSAL_NOT_ALLOWED`, `IDEMPOTENCY_KEY_REUSED` | 422 |
 | `INTERNAL_ERROR` | 500 (generic message; details only in logs) |

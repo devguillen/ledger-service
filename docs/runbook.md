@@ -1,0 +1,133 @@
+# Runbook
+
+This runbook is for on-call engineers running `ledger-service`. Each alert in
+`ops/prometheus/alerts.yml` links to a section here.
+
+**Golden rule:** never edit `ledger_transactions` or `postings`. They are append-only, and
+triggers reject `UPDATE`, `DELETE` and `TRUNCATE`. Money is corrected with a reversal
+(`POST /v1/transactions/{id}/reversal`) or a new compensating deposit or withdrawal, so the audit
+trail stays intact.
+
+## Quick reference
+
+| What | Where |
+|---|---|
+| Liveness / readiness | `GET :8081/actuator/health/liveness`, `GET :8081/actuator/health/readiness` |
+| Metrics | `GET :8081/actuator/prometheus`, Grafana dashboard "Ledger Service" |
+| Trace of a failed request | the `traceId` in the problem response body; search logs for it (every line carries `traceId`) |
+| Job switches | `LEDGER_JOBS_ENABLED=false` disables the relay, expiry, reconciliation and purge on that replica |
+
+---
+
+## Reconciliation mismatch
+
+**Alert:** `LedgerReconciliationMismatch` (`ledger_reconciliation_mismatches > 0`). **Severity:
+critical.** Money state disagrees with the journal.
+
+1. Find the details. Every mismatch is logged at ERROR:
+   ```
+   Ledger invariant violated: <INVARIANT> for <account or currency> (<observed values>)
+   ```
+2. Identify which invariant failed:
+
+   | Invariant | Meaning | Usual cause |
+   |---|---|---|
+   | `BALANCE_EQUALS_POSTINGS` | a stored balance differs from the sum of its postings | a manual `UPDATE accounts` outside the service, or a restore from inconsistent backups |
+   | `CURRENCY_TOTAL_IS_ZERO` | money was created or destroyed in one currency | always paired with the row above |
+   | `CUSTOMER_FUNDS_NON_NEGATIVE` | a customer is overdrawn | cannot happen through the service (DB `CHECK`); manual change |
+   | `HELD_EQUALS_ACTIVE_HOLDS` | reserved funds drifted from active holds | a manual change to `holds` or `accounts.held_amount` |
+
+3. Recompute one account by hand:
+   ```sql
+   SELECT a.balance, COALESCE(SUM(p.amount), 0) AS from_postings
+   FROM accounts a LEFT JOIN postings p ON p.account_id = a.id
+   WHERE a.id = '<account id>' GROUP BY a.balance;
+   ```
+4. The journal (postings) is the source of truth. Restore the cached balance from it **inside a
+   transaction that locks the row**, then have a second engineer review before commit:
+   ```sql
+   BEGIN;
+   SELECT * FROM accounts WHERE id = '<id>' FOR UPDATE;
+   UPDATE accounts SET balance = (SELECT COALESCE(SUM(amount), 0) FROM postings WHERE account_id = '<id>')
+   WHERE id = '<id>';
+   COMMIT;
+   ```
+5. The next reconciliation run (every 5 minutes) clears the gauge. Write an incident report: how
+   did a balance change without a posting?
+
+## Outbox backlog
+
+**Alert:** `LedgerOutboxBacklog` (`ledger_outbox_pending > 1000` for 5 minutes). Consumers are
+not receiving events. No money is at risk, because events are durable in Postgres.
+
+1. Is Kafka reachable? Look for `Publishing outbox event ... failed; will retry` in the logs and
+   check the broker's health.
+2. See which row is stuck and why:
+   ```sql
+   SELECT id, event_type, attempts, last_error, created_at
+   FROM outbox_events WHERE published_at IS NULL ORDER BY created_at, id LIMIT 20;
+   ```
+3. The relay stops at the first failure to preserve order, so one poison row blocks everything
+   behind it. If `last_error` shows a permanent error (for example, the message is too large), fix
+   the cause. Never delete unpublished rows.
+4. Once Kafka recovers, the backlog drains on its own. Each replica relays about 100 events per
+   round trip.
+
+## Elevated 5xx
+
+**Alert:** `LedgerHighErrorRate`. A 500 means an unexpected exception; business rejections are
+4xx.
+
+1. Take a `traceId` from a failing response, or from the `INTERNAL_ERROR` logs
+   (`Unhandled exception` with a stack trace).
+2. Check whether it is database pool exhaustion
+   (`hikaricp_connections_pending > 0`, "Connection is not available"), which usually points to
+   lock contention (next section).
+3. Check whether it is a database error (`DataAccessException`), meaning Postgres is down, out of
+   disk or failing over.
+
+## Lock contention
+
+**Alert:** `LedgerSlowRequests` (p99 > 500 ms). Requests that touch the same account queue on its
+row lock (ADR-0002).
+
+1. Find the hot rows:
+   ```sql
+   SELECT l.relation::regclass, l.mode, a.pid, a.wait_event_type, now() - a.xact_start AS in_tx,
+          left(a.query, 120)
+   FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+   WHERE NOT l.granted OR a.wait_event_type = 'Lock'
+   ORDER BY in_tx DESC;
+   ```
+2. **Settlement account.** If the waits are on the settlement account, deposit or withdrawal
+   volume exceeds what a single row can serialize. Short term, add replicas; the database is the
+   bottleneck, but shorter queues help latency. Long term, shard settlement into sub-accounts
+   (ADR-0002).
+3. **One customer account.** A client is hammering a single customer account. Rate-limit that
+   client at the gateway.
+4. **Long transaction.** A long-running transaction holding a lock (the `in_tx` column) is the
+   culprit. Terminate it only after identifying it: `SELECT pg_cancel_backend(<pid>);`
+
+## Holds not expiring
+
+**Symptom:** customers report funds still reserved after the hold deadline.
+
+1. Look for `Expired N holds` in the logs every 5 s, and check that `LEDGER_JOBS_ENABLED` is not
+   `false` everywhere.
+2. List the overdue holds:
+   ```sql
+   SELECT count(*), min(expires_at) FROM holds WHERE status = 'ACTIVE' AND expires_at <= now();
+   ```
+3. If one hold keeps failing (an ERROR on each run), the sweeper's batch rolls back and expiry
+   halts on purpose. A failed release means `held_amount` drifted, and reconciliation will show
+   `HELD_EQUALS_ACTIVE_HOLDS`. Follow [Reconciliation mismatch](#reconciliation-mismatch).
+4. Clients are never blocked by a late sweeper. After the deadline, capture and void already answer
+   `HOLD_EXPIRED`; only available funds lag.
+
+## Deploying
+
+- Migrations run on startup (Flyway) and are forward-only. Never edit a released `V*.sql`; add a
+  new one.
+- Replicas can roll one at a time. All jobs are safe with several replicas: they use
+  `SKIP LOCKED`, are read-only, or are idempotent.
+- Shutdown is graceful (up to 20 s) so in-flight requests finish. Readiness turns DOWN first.
