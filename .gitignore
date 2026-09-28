@@ -23,3 +23,6 @@ Thumbs.db
 
 # jqwik failure database
 .jqwik-database
+
+# k6 summaries
+k6/summary-*.json
