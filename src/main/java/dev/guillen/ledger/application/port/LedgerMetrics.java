@@ -6,4 +6,7 @@ import dev.guillen.ledger.domain.transaction.TransactionType;
 public interface LedgerMetrics {
 
   void transactionPosted(TransactionType type);
+
+  /** {@code event} is one of authorized, captured, voided, expired. */
+  void holdEvent(String event, int count);
 }

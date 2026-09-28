@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
  * isolate themselves with fresh accounts and callers instead of cleaning up.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import({TestcontainersConfig.class, TestSecurityConfig.class})
+@Import({TestcontainersConfig.class, TestSecurityConfig.class, TestClockConfig.class})
 @ActiveProfiles("test")
 public abstract class IntegrationTest {
 

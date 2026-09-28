@@ -1,10 +1,12 @@
 package dev.guillen.ledger.config;
 
 import dev.guillen.ledger.application.account.AccountService;
+import dev.guillen.ledger.application.hold.HoldService;
 import dev.guillen.ledger.application.idempotency.IdempotencyService;
 import dev.guillen.ledger.application.movement.MovementService;
 import dev.guillen.ledger.application.port.AccountRepository;
 import dev.guillen.ledger.application.port.DomainEventOutbox;
+import dev.guillen.ledger.application.port.HoldRepository;
 import dev.guillen.ledger.application.port.IdGenerator;
 import dev.guillen.ledger.application.port.IdempotencyRepository;
 import dev.guillen.ledger.application.port.LedgerMetrics;
@@ -69,5 +71,20 @@ class ApplicationConfig {
       Clock clock) {
     return new TransactionService(
         accounts, transactions, posting, idempotency, runner, ids, metrics, clock);
+  }
+
+  @Bean
+  HoldService holdService(
+      AccountRepository accounts,
+      HoldRepository holds,
+      PostingService posting,
+      IdempotencyService idempotency,
+      TransactionRunner runner,
+      IdGenerator ids,
+      DomainEventOutbox outbox,
+      LedgerMetrics metrics,
+      Clock clock) {
+    return new HoldService(
+        accounts, holds, posting, idempotency, runner, ids, outbox, metrics, clock);
   }
 }
