@@ -1,0 +1,8 @@
+# Container profile: one JSON object per log line (Elastic Common Schema), including trace and
+# span ids, ready for any log pipeline. Local runs keep the human-readable format.
+logging:
+  structured:
+    format:
+      console: ecs
+# Span export is off unless an OTLP endpoint is provided, e.g.
+# MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://collector:4318/v1/traces

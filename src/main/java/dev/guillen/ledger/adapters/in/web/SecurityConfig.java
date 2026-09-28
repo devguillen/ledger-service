@@ -1,7 +1,9 @@
 package dev.guillen.ledger.adapters.in.web;
 
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
@@ -25,7 +27,23 @@ class SecurityConfig {
   static final String WALLET = "SCOPE_wallet";
   static final String OPERATOR = "SCOPE_ledger:operator";
 
+  /**
+   * Actuator endpoints (health probes, Prometheus scrape) are served on the management port, which
+   * is exposed only inside the cluster network, so they need no token.
+   */
   @Bean
+  @Order(1)
+  SecurityFilterChain managementSecurity(HttpSecurity http) throws Exception {
+    return http.securityMatcher(EndpointRequest.toAnyEndpoint())
+        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .csrf(csrf -> csrf.disable())
+        .sessionManagement(
+            session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .build();
+  }
+
+  @Bean
+  @Order(2)
   SecurityFilterChain apiSecurity(
       HttpSecurity http,
       AuthenticationEntryPoint problemEntryPoint,
