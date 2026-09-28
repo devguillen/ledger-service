@@ -1,0 +1,67 @@
+package dev.guillen.ledger.adapters.in.web;
+
+import dev.guillen.ledger.adapters.in.web.dto.AccountResponse;
+import dev.guillen.ledger.adapters.in.web.dto.OpenAccountRequest;
+import dev.guillen.ledger.application.Caller;
+import dev.guillen.ledger.application.account.AccountService;
+import dev.guillen.ledger.domain.CurrencyCode;
+import dev.guillen.ledger.domain.account.Account;
+import dev.guillen.ledger.domain.account.AccountId;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/v1/accounts")
+class AccountController {
+
+  private final AccountService accounts;
+  private final Idempotency idempotency;
+
+  AccountController(AccountService accounts, Idempotency idempotency) {
+    this.accounts = accounts;
+    this.idempotency = idempotency;
+  }
+
+  @PostMapping
+  ResponseEntity<AccountResponse> open(
+      @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
+      @Valid @RequestBody OpenAccountRequest body,
+      JwtAuthenticationToken authentication,
+      HttpServletRequest http) {
+    Caller caller = Callers.from(authentication);
+    var result =
+        accounts.open(
+            caller,
+            idempotency.request(caller, idempotencyKey, http, body),
+            CurrencyCode.parse(body.currency()));
+    return Idempotency.created(result, AccountController::location, AccountResponse::from);
+  }
+
+  @GetMapping
+  List<AccountResponse> listMine(JwtAuthenticationToken authentication) {
+    return accounts.listMine(Callers.from(authentication)).stream()
+        .map(AccountResponse::from)
+        .toList();
+  }
+
+  @GetMapping("/{id}")
+  AccountResponse get(@PathVariable UUID id, JwtAuthenticationToken authentication) {
+    return AccountResponse.from(accounts.get(Callers.from(authentication), new AccountId(id)));
+  }
+
+  private static URI location(Account account) {
+    return URI.create("/v1/accounts/" + account.id());
+  }
+}

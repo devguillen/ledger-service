@@ -14,6 +14,13 @@ spring:
       maximum-pool-size: ${DB_POOL_SIZE:20}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keys are fetched from the JWK set; the issuer claim is still validated.
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8090/default}
+          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8090/default/jwks}
 
 server:
   port: ${PORT:8080}
