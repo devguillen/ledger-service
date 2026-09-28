@@ -9,8 +9,11 @@ import dev.guillen.ledger.application.idempotency.ResourceType;
 import dev.guillen.ledger.application.port.AccountRepository;
 import dev.guillen.ledger.application.port.DomainEventOutbox;
 import dev.guillen.ledger.application.port.IdGenerator;
+import dev.guillen.ledger.application.port.TransactionRepository;
 import dev.guillen.ledger.application.port.TransactionRunner;
 import dev.guillen.ledger.domain.CurrencyCode;
+import dev.guillen.ledger.domain.ErrorCode;
+import dev.guillen.ledger.domain.LedgerException;
 import dev.guillen.ledger.domain.account.Account;
 import dev.guillen.ledger.domain.account.AccountId;
 import dev.guillen.ledger.domain.event.AccountOpened;
@@ -19,7 +22,10 @@ import java.util.List;
 
 public final class AccountService {
 
+  public static final int MAX_PAGE_SIZE = 100;
+
   private final AccountRepository accounts;
+  private final TransactionRepository transactions;
   private final IdempotencyService idempotency;
   private final TransactionRunner runner;
   private final IdGenerator ids;
@@ -28,12 +34,14 @@ public final class AccountService {
 
   public AccountService(
       AccountRepository accounts,
+      TransactionRepository transactions,
       IdempotencyService idempotency,
       TransactionRunner runner,
       IdGenerator ids,
       DomainEventOutbox outbox,
       Clock clock) {
     this.accounts = accounts;
+    this.transactions = transactions;
     this.idempotency = idempotency;
     this.runner = runner;
     this.ids = ids;
@@ -68,5 +76,20 @@ public final class AccountService {
 
   public List<Account> listMine(Caller caller) {
     return accounts.findByOwner(caller.subject());
+  }
+
+  /** Newest entries first; pass the previous page's {@code nextBeforeSeq} to continue. */
+  public StatementPage statement(Caller caller, AccountId id, Long beforeSeq, int limit) {
+    if (limit < 1 || limit > MAX_PAGE_SIZE) {
+      throw new LedgerException(
+          ErrorCode.VALIDATION_FAILED, "Page size must be between 1 and " + MAX_PAGE_SIZE);
+    }
+    get(caller, id);
+    List<StatementEntry> entries = transactions.findStatement(id, beforeSeq, limit + 1);
+    if (entries.size() <= limit) {
+      return new StatementPage(entries, null);
+    }
+    List<StatementEntry> page = entries.subList(0, limit);
+    return new StatementPage(List.copyOf(page), page.getLast().seq());
   }
 }

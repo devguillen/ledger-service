@@ -66,6 +66,47 @@ public final class Api {
     return post("/v1/accounts", token, Map.of("currency", currency));
   }
 
+  public Response deposit(UUID account, long amount, String currency) {
+    return post(
+        "/v1/deposits",
+        TestJwts.operator(),
+        Map.of("accountId", account, "amount", amount, "currency", currency));
+  }
+
+  public Response withdraw(String token, UUID account, long amount, String currency) {
+    return post(
+        "/v1/withdrawals",
+        token,
+        Map.of("accountId", account, "amount", amount, "currency", currency));
+  }
+
+  public Response transfer(String token, UUID from, UUID to, long amount, String currency) {
+    return post(
+        "/v1/transfers",
+        token,
+        Map.of(
+            "sourceAccountId", from,
+            "destinationAccountId", to,
+            "amount", amount,
+            "currency", currency));
+  }
+
+  /** Opens an account for the token's owner and funds it through an operator deposit. */
+  public UUID fundedAccount(String token, String currency, long amount) {
+    UUID account = openAccount(token, currency).id();
+    if (amount > 0) {
+      Response deposit = deposit(account, amount, currency);
+      if (deposit.status() != 201) {
+        throw new IllegalStateException("funding failed: " + deposit.body());
+      }
+    }
+    return account;
+  }
+
+  public long balance(String token, UUID account) {
+    return get("/v1/accounts/" + account, token).number("balance");
+  }
+
   private Response exchange(
       HttpMethod method, String path, String token, String idempotencyKey, Object body) {
     RestClient.RequestBodySpec request = client.method(method).uri(path);

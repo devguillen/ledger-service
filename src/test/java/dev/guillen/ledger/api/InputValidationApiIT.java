@@ -1,0 +1,89 @@
+package dev.guillen.ledger.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.guillen.ledger.support.Api;
+import dev.guillen.ledger.support.IntegrationTest;
+import dev.guillen.ledger.support.TestJwts;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** Malformed input must produce a 400 problem, never a 500 and never a partial effect. */
+class InputValidationApiIT extends IntegrationTest {
+
+  private static final String ALICE = TestJwts.wallet();
+  private static UUID from;
+  private static UUID to;
+
+  static Stream<Arguments> malformedTransfers() {
+    return Stream.of(
+        Arguments.of("fractional amount", body("10.5", "\"BRL\"", "")),
+        Arguments.of("amount as a string", body("\"100\"", "\"BRL\"", "")),
+        Arguments.of("zero amount", body("0", "\"BRL\"", "")),
+        Arguments.of("negative amount", body("-1", "\"BRL\"", "")),
+        Arguments.of("amount above the cap", body("1000000000001", "\"BRL\"", "")),
+        Arguments.of("amount beyond a long", body("99999999999999999999", "\"BRL\"", "")),
+        Arguments.of(
+            "missing amount",
+            "{\"sourceAccountId\":\"%s\",\"destinationAccountId\":\"%s\",\"currency\":\"BRL\"}"),
+        Arguments.of("missing currency", body("10", "null", "")),
+        Arguments.of("unknown field", body("10", "\"BRL\"", ",\"sneaky\":true")),
+        Arguments.of(
+            "description too long",
+            body("10", "\"BRL\"", ",\"description\":\"" + "x".repeat(501) + "\"")),
+        Arguments.of("broken JSON", "{\"sourceAccountId\":\"%s\",\"destinationAccountId\":\"%s\","),
+        Arguments.of("empty body", ""),
+        Arguments.of(
+            "account id is not a UUID",
+            "{\"sourceAccountId\":\"nope\",\"destinationAccountId\":\"%s\",\"amount\":10,\"currency\":\"BRL\"}"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("malformedTransfers")
+  void malformedTransfersAreRejectedAsBadRequests(String label, String template) {
+    setUpAccounts();
+    String json = template.isEmpty() ? " " : template.formatted(from, to);
+
+    Api.Response response = api().post("/v1/transfers", ALICE, json);
+
+    assertThat(response.status()).as(label).isEqualTo(400);
+    assertThat(response.code()).as(label).isEqualTo("VALIDATION_FAILED");
+    assertThat(api().balance(ALICE, from)).as(label).isEqualTo(1_000);
+  }
+
+  @Test
+  void aNonUuidPathSegmentIsABadRequest() {
+    Api.Response response = api().get("/v1/accounts/not-a-uuid", ALICE);
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+  }
+
+  @Test
+  void anUnknownRouteIsNotFound() {
+    Api.Response response = api().get("/v1/nothing-here", ALICE);
+
+    assertThat(response.status()).isEqualTo(404);
+    assertThat(response.code()).isEqualTo("NOT_FOUND");
+  }
+
+  private void setUpAccounts() {
+    if (from == null) {
+      from = api().fundedAccount(ALICE, "BRL", 1_000);
+      to = api().openAccount(TestJwts.wallet(), "BRL").id();
+    }
+  }
+
+  private static String body(String amount, String currency, String extra) {
+    return "{\"sourceAccountId\":\"%s\",\"destinationAccountId\":\"%s\",\"amount\":"
+        + amount
+        + ",\"currency\":"
+        + currency
+        + extra
+        + "}";
+  }
+}
