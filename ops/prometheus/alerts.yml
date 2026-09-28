@@ -1,0 +1,42 @@
+# Alerts referenced by docs/runbook.md. Each one names the runbook section to follow.
+groups:
+  - name: ledger
+    rules:
+      - alert: LedgerReconciliationMismatch
+        expr: ledger_reconciliation_mismatches > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ledger invariants are violated
+          runbook: docs/runbook.md#reconciliation-mismatch
+
+      - alert: LedgerOutboxBacklog
+        expr: ledger_outbox_pending > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Events are not reaching Kafka
+          runbook: docs/runbook.md#outbox-backlog
+
+      - alert: LedgerHighErrorRate
+        expr: >
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 1% of API requests fail with 5xx
+          runbook: docs/runbook.md#elevated-5xx
+
+      - alert: LedgerSlowRequests
+        expr: >
+          histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: p99 latency above 500 ms (likely lock contention)
+          runbook: docs/runbook.md#lock-contention

@@ -1,0 +1,26 @@
+{
+  "interactiveLogin": false,
+  "tokenCallbacks": [
+    {
+      "issuerId": "default",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "client_id",
+          "match": "operator",
+          "claims": { "sub": "operator", "scope": "ledger:operator", "aud": ["ledger-service"] }
+        },
+        {
+          "requestParam": "client_id",
+          "match": "alice",
+          "claims": { "sub": "alice", "scope": "wallet", "aud": ["ledger-service"] }
+        },
+        {
+          "requestParam": "client_id",
+          "match": "bob",
+          "claims": { "sub": "bob", "scope": "wallet", "aud": ["ledger-service"] }
+        }
+      ]
+    }
+  ]
+}

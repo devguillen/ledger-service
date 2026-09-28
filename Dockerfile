@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1.7
+
+# ---- build: compile and package with the pinned Gradle wrapper ----
+FROM eclipse-temurin:25-jdk AS build
+WORKDIR /workspace
+COPY gradlew settings.gradle.kts build.gradle.kts ./
+COPY gradle gradle
+RUN chmod +x gradlew
+# Resolve dependencies in their own layer so source edits do not re-download them.
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --quiet dependencies > /dev/null
+COPY src src
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --quiet bootJar \
+    && cp build/libs/ledger-service-*.jar app.jar
+
+# ---- layers: split the fat jar so dependency layers are cached across releases ----
+FROM eclipse-temurin:25-jdk AS layers
+WORKDIR /layers
+COPY --from=build /workspace/app.jar app.jar
+RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
+
+# ---- runtime: JRE only, non-root ----
+FROM eclipse-temurin:25-jre-alpine
+RUN addgroup -S ledger && adduser -S -G ledger ledger
+WORKDIR /app
+COPY --from=layers /layers/extracted/dependencies/ ./
+COPY --from=layers /layers/extracted/spring-boot-loader/ ./
+COPY --from=layers /layers/extracted/snapshot-dependencies/ ./
+COPY --from=layers /layers/extracted/application/ ./
+USER ledger
+EXPOSE 8080 8081
+ENV SPRING_PROFILES_ACTIVE=docker \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=5 \
+  CMD wget -qO- http://localhost:8081/actuator/health/readiness || exit 1
+ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]

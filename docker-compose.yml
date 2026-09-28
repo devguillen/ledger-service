@@ -1,0 +1,102 @@
+# Local environment: the service plus everything it talks to.
+#   docker compose up -d --build
+# Host ports avoid common defaults; override any of them in a .env file.
+name: ledger
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:4.3.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-19092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - "${KAFKA_PORT:-19092}:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Stand-in identity provider. Tokens: POST /default/token with client_id alice|bob|operator.
+  mock-oauth2:
+    image: ghcr.io/navikt/mock-oauth2-server:6.0.3
+    environment:
+      SERVER_PORT: 8080
+      JSON_CONFIG_PATH: /config/config.json
+    volumes:
+      - ./ops/mock-oauth2/config.json:/config/config.json:ro
+    ports:
+      - "${OAUTH_PORT:-18090}:8080"
+
+  ledger:
+    build: .
+    image: ledger-service:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mock-oauth2:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/ledger
+      DB_USER: ledger
+      DB_PASSWORD: ledger
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # Clients get tokens via localhost, so that is the issuer; keys are fetched in-network.
+      JWT_ISSUER_URI: http://localhost:${OAUTH_PORT:-18090}/default
+      JWT_JWK_SET_URI: http://mock-oauth2:8080/default/jwks
+      # Reject tokens minted for other services on the same identity provider.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES: ledger-service
+    ports:
+      - "${LEDGER_API_PORT:-18080}:8080"
+      - "${LEDGER_MANAGEMENT_PORT:-18081}:8081"
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "${PROMETHEUS_PORT:-19090}:9090"
+
+  grafana:
+    image: grafana/grafana:13.2.2
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ledger.json
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "${GRAFANA_PORT:-13000}:3000"
+
+volumes:
+  pgdata:

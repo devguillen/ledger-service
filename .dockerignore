@@ -1,0 +1,13 @@
+.git
+.gradle
+.idea
+.vscode
+.superpowers
+.jqwik-database
+build
+out
+docs
+k6
+ops
+scripts
+*.md
