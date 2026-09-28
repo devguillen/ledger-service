@@ -1,0 +1,4 @@
+# Tests drive jobs explicitly; background schedulers would race with assertions.
+ledger:
+  jobs:
+    enabled: false

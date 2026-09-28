@@ -9,4 +9,7 @@ public interface LedgerMetrics {
 
   /** {@code event} is one of authorized, captured, voided, expired. */
   void holdEvent(String event, int count);
+
+  /** Mismatches found by the latest reconciliation run (0 when the ledger is consistent). */
+  void reconciliationMismatches(int count);
 }

@@ -2,6 +2,7 @@ package dev.guillen.ledger.config;
 
 import dev.guillen.ledger.application.account.AccountService;
 import dev.guillen.ledger.application.hold.HoldService;
+import dev.guillen.ledger.application.housekeeping.HousekeepingService;
 import dev.guillen.ledger.application.idempotency.IdempotencyService;
 import dev.guillen.ledger.application.movement.MovementService;
 import dev.guillen.ledger.application.port.AccountRepository;
@@ -17,6 +18,8 @@ import dev.guillen.ledger.application.posting.PostingService;
 import dev.guillen.ledger.application.reconciliation.ReconciliationService;
 import dev.guillen.ledger.application.transaction.TransactionService;
 import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -91,7 +94,16 @@ class ApplicationConfig {
   }
 
   @Bean
-  ReconciliationService reconciliationService(ReconciliationQueries queries, Clock clock) {
-    return new ReconciliationService(queries, clock);
+  ReconciliationService reconciliationService(
+      ReconciliationQueries queries, LedgerMetrics metrics, Clock clock) {
+    return new ReconciliationService(queries, metrics, clock);
+  }
+
+  @Bean
+  HousekeepingService housekeepingService(
+      IdempotencyRepository idempotencyKeys,
+      Clock clock,
+      @Value("${ledger.jobs.idempotency-retention:24h}") Duration idempotencyRetention) {
+    return new HousekeepingService(idempotencyKeys, clock, idempotencyRetention);
   }
 }

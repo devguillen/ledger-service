@@ -1,5 +1,6 @@
 package dev.guillen.ledger.application.reconciliation;
 
+import dev.guillen.ledger.application.port.LedgerMetrics;
 import dev.guillen.ledger.application.port.ReconciliationQueries;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -13,10 +14,12 @@ public final class ReconciliationService {
   private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
 
   private final ReconciliationQueries queries;
+  private final LedgerMetrics metrics;
   private final Clock clock;
 
-  public ReconciliationService(ReconciliationQueries queries, Clock clock) {
+  public ReconciliationService(ReconciliationQueries queries, LedgerMetrics metrics, Clock clock) {
     this.queries = queries;
+    this.metrics = metrics;
     this.clock = clock;
   }
 
@@ -33,6 +36,7 @@ public final class ReconciliationService {
           mismatch.subject(),
           mismatch.detail());
     }
+    metrics.reconciliationMismatches(mismatches.size());
     return new ReconciliationReport(clock.instant(), mismatches);
   }
 }

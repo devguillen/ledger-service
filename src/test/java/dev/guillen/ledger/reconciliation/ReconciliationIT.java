@@ -7,6 +7,7 @@ import dev.guillen.ledger.application.reconciliation.ReconciliationReport;
 import dev.guillen.ledger.application.reconciliation.ReconciliationService;
 import dev.guillen.ledger.support.IntegrationTest;
 import dev.guillen.ledger.support.TestJwts;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ class ReconciliationIT extends IntegrationTest {
 
   @Autowired ReconciliationService reconciliation;
   @Autowired JdbcClient jdbc;
+  @Autowired MeterRegistry meters;
 
   @Test
   void aConsistentLedgerReconcilesCleanly() {
@@ -43,10 +45,13 @@ class ReconciliationIT extends IntegrationTest {
           .contains(
               org.assertj.core.groups.Tuple.tuple("BALANCE_EQUALS_POSTINGS", account.toString()),
               org.assertj.core.groups.Tuple.tuple("CURRENCY_TOTAL_IS_ZERO", "EUR"));
+      assertThat(meters.get("ledger.reconciliation.mismatches").gauge().value())
+          .isGreaterThanOrEqualTo(2);
     } finally {
       corruptBalance(account, -7);
     }
     assertThat(reconciliation.reconcile().clean()).isTrue();
+    assertThat(meters.get("ledger.reconciliation.mismatches").gauge().value()).isZero();
   }
 
   @Test
