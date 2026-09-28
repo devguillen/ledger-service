@@ -62,8 +62,9 @@ public final class AccountService {
                           new AccountId(ids.next()), caller.subject(), currency, clock.instant());
                   accounts.insert(account);
                   outbox.append(AccountOpened.of(account));
-                  return account.id().value();
+                  return account;
                 },
+                account -> account.id().value(),
                 id -> accounts.findById(new AccountId(id)).orElseThrow()));
   }
 

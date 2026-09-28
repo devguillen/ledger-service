@@ -9,8 +9,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -97,27 +102,50 @@ public class OutboxRelay {
         .list();
   }
 
+  /**
+   * Sends the whole batch at once (the idempotent producer keeps per-partition order), then waits
+   * for acknowledgements in order. Only the acknowledged prefix is marked published; anything after
+   * the first failure is sent again on the next run, which at-least-once delivery allows.
+   */
   private int publish(List<Row> rows) {
-    int published = 0;
+    List<CompletableFuture<?>> acks = new ArrayList<>(rows.size());
     for (Row row : rows) {
+      acks.add(sendSafely(row));
+    }
+    List<UUID> acknowledged = new ArrayList<>(rows.size());
+    for (int i = 0; i < rows.size(); i++) {
       try {
-        sender.send(record(row), properties.sendTimeout());
+        acks.get(i).get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        acknowledged.add(rows.get(i).id());
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        markFailed(row, e);
+        markFailed(rows.get(i), e);
         break;
-      } catch (Exception e) {
-        markFailed(row, e);
+      } catch (ExecutionException e) {
+        markFailed(rows.get(i), e.getCause() instanceof Exception cause ? cause : e);
+        break;
+      } catch (TimeoutException e) {
+        markFailed(rows.get(i), e);
         break;
       }
-      jdbc.sql(
-              "UPDATE outbox_events SET published_at = :now, attempts = attempts + 1 WHERE id = :id")
-          .param("now", clock.instant().atOffset(ZoneOffset.UTC))
-          .param("id", row.id())
-          .update();
-      published++;
     }
-    return published;
+    if (!acknowledged.isEmpty()) {
+      jdbc.sql(
+              "UPDATE outbox_events SET published_at = :now, attempts = attempts + 1 "
+                  + "WHERE id IN (:ids)")
+          .param("now", clock.instant().atOffset(ZoneOffset.UTC))
+          .param("ids", acknowledged)
+          .update();
+    }
+    return acknowledged.size();
+  }
+
+  private CompletableFuture<?> sendSafely(Row row) {
+    try {
+      return sender.send(record(row));
+    } catch (RuntimeException e) {
+      return CompletableFuture.failedFuture(e);
+    }
   }
 
   private ProducerRecord<String, String> record(Row row) {

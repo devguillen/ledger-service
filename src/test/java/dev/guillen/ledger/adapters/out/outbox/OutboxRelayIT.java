@@ -81,9 +81,9 @@ class OutboxRelayIT extends IntegrationTest {
         new OutboxRelay(
             jdbc,
             transactions,
-            (record, timeout) -> {
-              throw new IllegalStateException("broker unavailable");
-            },
+            record ->
+                java.util.concurrent.CompletableFuture.failedFuture(
+                    new IllegalStateException("broker unavailable")),
             properties,
             json,
             meters,

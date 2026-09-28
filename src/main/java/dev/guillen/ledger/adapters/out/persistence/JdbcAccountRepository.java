@@ -12,10 +12,12 @@ import dev.guillen.ledger.domain.account.AccountType;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -92,17 +94,34 @@ class JdbcAccountRepository implements AccountRepository {
     return byId;
   }
 
+  /** One statement for all accounts: it runs while their rows are locked. */
   @Override
   public void saveBalances(Collection<Account> accounts) {
-    for (Account account : accounts) {
-      jdbc.sql(
-              "UPDATE accounts SET balance = :balance, held_amount = :held, updated_at = now() "
-                  + "WHERE id = :id")
-          .param("balance", account.balance())
-          .param("held", account.heldAmount())
-          .param("id", account.id().value())
-          .update();
+    if (accounts.isEmpty()) {
+      return;
     }
+    Map<String, Object> params = new HashMap<>();
+    StringJoiner rows = new StringJoiner(", ");
+    int i = 0;
+    for (Account account : accounts) {
+      rows.add(
+          "(CAST(:id%d AS uuid), CAST(:balance%d AS bigint), CAST(:held%d AS bigint))"
+              .formatted(i, i, i));
+      params.put("id" + i, account.id().value());
+      params.put("balance" + i, account.balance());
+      params.put("held" + i, account.heldAmount());
+      i++;
+    }
+    jdbc.sql(
+            """
+            UPDATE accounts AS a
+            SET balance = v.balance, held_amount = v.held, updated_at = now()
+            FROM (VALUES %s) AS v(id, balance, held)
+            WHERE a.id = v.id
+            """
+                .formatted(rows))
+        .params(params)
+        .update();
   }
 
   private static List<UUID> uuids(Collection<AccountId> ids) {

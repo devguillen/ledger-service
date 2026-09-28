@@ -15,9 +15,11 @@ import dev.guillen.ledger.domain.transaction.LedgerTransaction;
 import dev.guillen.ledger.domain.transaction.Posting;
 import dev.guillen.ledger.domain.transaction.TransactionId;
 import dev.guillen.ledger.domain.transaction.TransactionType;
-import java.sql.Types;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -34,21 +36,45 @@ class JdbcTransactionRepository implements TransactionRepository {
     this.jdbc = jdbc;
   }
 
+  /**
+   * One round trip for the transaction and all its postings: this runs while account rows are
+   * locked, so every saved round trip shortens the time other requests wait on those locks.
+   */
   @Override
   public void insert(LedgerTransaction tx, List<Entry> entries) {
+    Map<String, Object> params = new HashMap<>();
+    params.put("id", tx.id().value());
+    params.put("type", tx.type().name());
+    params.put("currency", tx.currency().name());
+    params.put("description", tx.description());
+    params.put("reverses", tx.reverses() == null ? null : tx.reverses().value());
+    params.put("createdAt", timestamp(tx.createdAt()));
+    StringJoiner rows = new StringJoiner(", ");
+    for (int i = 0; i < entries.size(); i++) {
+      Entry entry = entries.get(i);
+      rows.add(
+          "(%d, CAST(:account%d AS uuid), CAST(:amount%d AS bigint), CAST(:after%d AS bigint))"
+              .formatted(i, i, i, i));
+      params.put("account" + i, entry.accountId().value());
+      params.put("amount" + i, entry.amount());
+      params.put("after" + i, entry.balanceAfter());
+    }
     try {
       jdbc.sql(
               """
-              INSERT INTO ledger_transactions
-                (id, type, currency, description, reverses_transaction_id, created_at)
-              VALUES (:id, :type, :currency, :description, :reverses, :createdAt)
-              """)
-          .param("id", tx.id().value())
-          .param("type", tx.type().name())
-          .param("currency", tx.currency().name())
-          .param("description", tx.description())
-          .param("reverses", tx.reverses() == null ? null : tx.reverses().value(), Types.OTHER)
-          .param("createdAt", timestamp(tx.createdAt()))
+              WITH tx AS (
+                INSERT INTO ledger_transactions
+                  (id, type, currency, description, reverses_transaction_id, created_at)
+                VALUES (:id, :type, :currency, :description, CAST(:reverses AS uuid), :createdAt)
+                RETURNING id, created_at
+              )
+              INSERT INTO postings (transaction_id, account_id, amount, balance_after, created_at)
+              SELECT tx.id, v.account_id, v.amount, v.balance_after, tx.created_at
+              FROM tx, (VALUES %s) AS v(ord, account_id, amount, balance_after)
+              ORDER BY v.ord
+              """
+                  .formatted(rows))
+          .params(params)
           .update();
     } catch (DuplicateKeyException e) {
       if (String.valueOf(e.getMessage()).contains(REVERSED_ONCE_INDEX)) {
@@ -57,19 +83,6 @@ class JdbcTransactionRepository implements TransactionRepository {
             "Transaction " + tx.reverses() + " has already been reversed");
       }
       throw e;
-    }
-    for (Entry entry : entries) {
-      jdbc.sql(
-              """
-              INSERT INTO postings (transaction_id, account_id, amount, balance_after, created_at)
-              VALUES (:transactionId, :accountId, :amount, :balanceAfter, :createdAt)
-              """)
-          .param("transactionId", tx.id().value())
-          .param("accountId", entry.accountId().value())
-          .param("amount", entry.amount())
-          .param("balanceAfter", entry.balanceAfter())
-          .param("createdAt", timestamp(tx.createdAt()))
-          .update();
     }
   }
 

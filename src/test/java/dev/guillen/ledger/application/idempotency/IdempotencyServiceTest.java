@@ -24,6 +24,7 @@ class IdempotencyServiceTest {
   private final IdempotencyService service =
       new IdempotencyService(repository, Clock.fixed(NOW, ZoneOffset.UTC));
   private final AtomicInteger executions = new AtomicInteger();
+  private final AtomicInteger loads = new AtomicInteger();
   private final UUID createdId = UUID.randomUUID();
 
   @Test
@@ -32,7 +33,8 @@ class IdempotencyServiceTest {
 
     assertThat(executions).hasValue(1);
     assertThat(result.replayed()).isFalse();
-    assertThat(result.value()).isEqualTo("loaded " + createdId);
+    assertThat(result.value()).isEqualTo("created " + createdId);
+    assertThat(loads).as("a fresh result is returned as built, not re-read").hasValue(0);
     assertThat(repository.find("alice", "k1"))
         .get()
         .satisfies(
@@ -53,6 +55,7 @@ class IdempotencyServiceTest {
     assertThat(executions).hasValue(1);
     assertThat(replay.replayed()).isTrue();
     assertThat(replay.value()).isEqualTo("loaded " + createdId);
+    assertThat(loads).hasValue(1);
   }
 
   @Test
@@ -98,9 +101,13 @@ class IdempotencyServiceTest {
         type,
         () -> {
           executions.incrementAndGet();
-          return createdId;
+          return "created " + createdId;
         },
-        id -> "loaded " + id);
+        created -> createdId,
+        id -> {
+          loads.incrementAndGet();
+          return "loaded " + id;
+        });
   }
 
   private static IdempotencyRequest request(String caller, String key, String fingerprint) {

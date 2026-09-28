@@ -26,19 +26,21 @@ public final class IdempotencyService {
   /**
    * Must run inside a database transaction.
    *
-   * @param action performs the operation and returns the id of the resource it created or changed
-   * @param loader loads the current representation of that resource
+   * @param action performs the operation and returns the resource it created or changed
+   * @param idOf the id to record for that resource
+   * @param loader loads the current representation of a resource on replay
    */
   public <T> IdempotentResult<T> execute(
       IdempotencyRequest request,
       ResourceType type,
-      Supplier<UUID> action,
+      Supplier<T> action,
+      Function<T, UUID> idOf,
       Function<UUID, T> loader) {
     if (repository.tryInsert(
         request.callerId(), request.key(), request.fingerprint(), clock.instant())) {
-      UUID resourceId = action.get();
-      repository.complete(request.callerId(), request.key(), type, resourceId);
-      return new IdempotentResult<>(loader.apply(resourceId), false);
+      T result = action.get();
+      repository.complete(request.callerId(), request.key(), type, idOf.apply(result));
+      return new IdempotentResult<>(result, false);
     }
 
     IdempotencyRecord existing =

@@ -135,8 +135,10 @@ public final class MovementService {
                     ResourceType.TRANSACTION,
                     () -> {
                       Map<AccountId, Account> locked = accounts.lockAll(accountIds);
-                      return posting.post(build.apply(locked), locked).id().value();
+                      return new TransactionDetails(
+                          posting.post(build.apply(locked), locked), null);
                     },
+                    details -> details.transaction().id().value(),
                     this::details));
     if (!result.replayed()) {
       metrics.transactionPosted(type);

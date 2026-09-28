@@ -28,7 +28,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -92,7 +91,7 @@ public final class HoldService {
               accounts.saveBalances(List.of(from));
               holds.insert(hold);
               outbox.append(HoldEvents.authorized(hold));
-              return hold.id().value();
+              return hold;
             });
     recordIfFresh(result, "authorized");
     return result;
@@ -116,7 +115,7 @@ public final class HoldService {
               posting.post(capture, locked);
               holds.update(hold);
               outbox.append(HoldEvents.captured(hold));
-              return hold.id().value();
+              return hold;
             });
     if (!result.replayed()) {
       metrics.transactionPosted(TransactionType.HOLD_CAPTURE);
@@ -137,7 +136,7 @@ public final class HoldService {
               accounts.saveBalances(List.of(source));
               holds.update(hold);
               outbox.append(HoldEvents.voided(hold));
-              return hold.id().value();
+              return hold;
             });
     recordIfFresh(result, "voided");
     return result;
@@ -178,13 +177,14 @@ public final class HoldService {
     return expired;
   }
 
-  private IdempotentResult<Hold> idempotent(IdempotencyRequest request, Supplier<UUID> action) {
+  private IdempotentResult<Hold> idempotent(IdempotencyRequest request, Supplier<Hold> action) {
     return runner.inTransaction(
         () ->
             idempotency.execute(
                 request,
                 ResourceType.HOLD,
                 action,
+                hold -> hold.id().value(),
                 id -> holds.findById(new HoldId(id)).orElseThrow()));
   }
 

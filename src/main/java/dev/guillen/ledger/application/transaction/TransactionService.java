@@ -88,8 +88,9 @@ public final class TransactionService {
                             ErrorCode.TRANSACTION_ALREADY_REVERSED,
                             "Transaction " + id + " has already been reversed");
                       }
-                      return posting.post(reversal, locked).id().value();
+                      return new TransactionDetails(posting.post(reversal, locked), null);
                     },
+                    details -> details.transaction().id().value(),
                     this::details));
     if (!result.replayed()) {
       metrics.transactionPosted(TransactionType.REVERSAL);
