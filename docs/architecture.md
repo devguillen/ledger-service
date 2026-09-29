@@ -112,14 +112,13 @@ sequenceDiagram
   participant R as OutboxRelay (every 500 ms, each replica)
   participant K as Kafka
   UC->>DB: INSERT event (same transaction as the money change)
-  loop until drained
+  loop up to 10 batches per run
     R->>DB: SELECT unpublished ORDER BY created_at, id LIMIT 100 FOR UPDATE SKIP LOCKED
-    R->>K: send(key = aggregateId, headers event-id/event-type, envelope) and wait for ack
-    alt acknowledged
-      R->>DB: UPDATE published_at
-    else failed
-      R->>DB: UPDATE attempts + 1, last_error, then stop the batch
-    end
+    R->>K: send every event (key = aggregateId, headers event-id/event-type, envelope)
+    Note over R,K: stop issuing sends at the first synchronous failure
+    K-->>R: acknowledgements, collected against one batch deadline
+    R->>DB: UPDATE published_at for acknowledged events (one statement)
+    R->>DB: UPDATE attempts + 1, last_error for failures<br/>(later events of a failed aggregate wait for the next run)
   end
 ```
 

@@ -76,11 +76,17 @@ not receiving events. No money is at risk, because events are durable in Postgre
    SELECT id, event_type, attempts, last_error, created_at
    FROM outbox_events WHERE published_at IS NULL ORDER BY created_at, id LIMIT 20;
    ```
-3. The relay stops at the first failure to preserve order, so one poison row blocks everything
-   behind it. If `last_error` shows a permanent error (for example, the message is too large), fix
-   the cause. Never delete unpublished rows.
-4. Once Kafka recovers, the backlog drains on its own. Each replica relays about 100 events per
-   round trip.
+3. How the relay handles failures:
+   - **Broker unreachable:** the first send fails synchronously within `max.block.ms` (5 s) and
+     stops the batch, so nothing is published until Kafka is back.
+   - **Single aggregate failing:** an event failing on its own holds back only that aggregate's
+     later events; everyone else keeps flowing.
+   - **Poison event:** if `last_error` shows a permanent error (for example, message too large),
+     that aggregate stays blocked until you fix the cause.
+
+   Never delete unpublished rows.
+4. Once Kafka recovers, the backlog drains on its own. Each replica publishes up to 10 batches of
+   100 events per run, and between runs it yields to the other jobs.
 
 ## Elevated 5xx
 

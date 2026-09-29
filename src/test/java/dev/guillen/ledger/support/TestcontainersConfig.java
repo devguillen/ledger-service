@@ -29,13 +29,15 @@ public class TestcontainersConfig {
     return KAFKA.getBootstrapServers();
   }
 
-  @Bean
+  // destroyMethod = "": the containers outlive any single context (a @DirtiesContext test must not
+  // stop them for everyone else); Testcontainers' Ryuk removes them when the JVM exits.
+  @Bean(destroyMethod = "")
   @ServiceConnection
   PostgreSQLContainer postgres() {
     return POSTGRES;
   }
 
-  @Bean
+  @Bean(destroyMethod = "")
   @ServiceConnection
   KafkaContainer kafka() {
     return KAFKA;

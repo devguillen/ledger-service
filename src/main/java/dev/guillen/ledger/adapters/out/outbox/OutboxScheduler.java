@@ -7,12 +7,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Drives the relay: drains full batches back to back, then waits for the poll interval. */
+/** Drives the relay: up to 10 full batches per run, then it yields until the next poll. */
 @Component
 @ConditionalOnProperty(name = "ledger.jobs.enabled", havingValue = "true", matchIfMissing = true)
 class OutboxScheduler {
 
   private static final Logger log = LoggerFactory.getLogger(OutboxScheduler.class);
+  private static final int MAX_BATCHES_PER_RUN = 10;
 
   private final OutboxRelay relay;
   private final OutboxHousekeeping housekeeping;
@@ -32,10 +33,12 @@ class OutboxScheduler {
 
   @Scheduled(fixedDelayString = "${ledger.outbox.poll-interval:500ms}")
   void relay() {
-    int published;
-    do {
-      published = relay.relayBatch();
-    } while (published == properties.batchSize());
+    // Drain a large backlog in bounded runs so the relay yields between them.
+    for (int batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
+      if (relay.relayBatch() < properties.batchSize()) {
+        return;
+      }
+    }
   }
 
   @Scheduled(

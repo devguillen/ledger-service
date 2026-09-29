@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 
 /** With jobs enabled, the service publishes events and releases expired holds on its own. */
@@ -22,6 +23,7 @@ import org.springframework.test.context.TestPropertySource;
       "ledger.outbox.poll-interval=100ms",
       "ledger.jobs.hold-expiry-interval=100ms"
     })
+@DirtiesContext
 class ScheduledJobsIT extends IntegrationTest {
 
   @Autowired JdbcClient jdbc;
