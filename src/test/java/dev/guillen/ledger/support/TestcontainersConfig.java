@@ -1,17 +1,19 @@
 package dev.guillen.ledger.support;
 
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * Real infrastructure for integration tests. Containers are JVM-wide singletons so every cached
- * Spring context shares one Postgres and one Kafka.
+ * Real infrastructure for integration tests: one Postgres and one Kafka per JVM, shared by every
+ * Spring context.
+ *
+ * <p>They are deliberately not Spring beans. Spring Boot stops container beans when their context
+ * closes, so a {@code @DirtiesContext} test would pull the database out from under every other
+ * cached context. Contexts only receive connection properties; Testcontainers' Ryuk removes the
+ * containers when the JVM exits.
  */
-@TestConfiguration(proxyBeanMethods = false)
-public class TestcontainersConfig {
+public final class TestcontainersConfig {
 
   static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer("postgres:17-alpine")
@@ -25,21 +27,16 @@ public class TestcontainersConfig {
     KAFKA.start();
   }
 
+  private TestcontainersConfig() {}
+
   public static String kafkaBootstrapServers() {
     return KAFKA.getBootstrapServers();
   }
 
-  // destroyMethod = "": the containers outlive any single context (a @DirtiesContext test must not
-  // stop them for everyone else); Testcontainers' Ryuk removes them when the JVM exits.
-  @Bean(destroyMethod = "")
-  @ServiceConnection
-  PostgreSQLContainer postgres() {
-    return POSTGRES;
-  }
-
-  @Bean(destroyMethod = "")
-  @ServiceConnection
-  KafkaContainer kafka() {
-    return KAFKA;
+  static void register(DynamicPropertyRegistry registry) {
+    registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+    registry.add("spring.datasource.username", POSTGRES::getUsername);
+    registry.add("spring.datasource.password", POSTGRES::getPassword);
+    registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
   }
 }

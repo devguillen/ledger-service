@@ -5,6 +5,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -14,13 +16,18 @@ import tools.jackson.databind.json.JsonMapper;
  * isolate themselves with fresh accounts and callers instead of cleaning up.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import({TestcontainersConfig.class, TestSecurityConfig.class, TestClockConfig.class})
+@Import({TestSecurityConfig.class, TestClockConfig.class})
 @ActiveProfiles("test")
 public abstract class IntegrationTest {
 
   @LocalServerPort private int port;
 
   @Autowired private JsonMapper jsonMapper;
+
+  @DynamicPropertySource
+  static void sharedInfrastructure(DynamicPropertyRegistry registry) {
+    TestcontainersConfig.register(registry);
+  }
 
   protected Api api() {
     return new Api(port, jsonMapper);
