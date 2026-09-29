@@ -34,6 +34,13 @@ Measured after the optimisations below.
 | 150 /s | 145.0 /s | 19 ms | 148 ms | 564 ms | 1.0 s | 0 % |
 | 200 /s | 174.1 /s (saturated) | 168 ms | 2.2 s | 4.1 s | 8.6 s | 0 % |
 
+**Re-check after the code review round 2 fixes** (lock/statement timeouts, the latency histogram,
+the dedicated job scheduler, the fail-fast relay). The final build was run at 100/s for 45 s after
+a warm-up. It achieved 93.8/s with 0 % errors, a p50 of 25 ms, a p95 of 169 ms and a p99 of
+324 ms, so every threshold passed. That p95 is higher than the earlier 32 ms. Runs on this shared
+laptop vary a lot (other projects' databases were competing for CPU during this run), and the
+cause was not isolated. A like-for-like comparison needs dedicated hardware.
+
 **The knee is about 150 transfers/s on this machine.** Below it, p95 stays under 150 ms. At 200/s
 the service saturates near 175/s. Requests then queue for a pooled connection, and latency grows
 while the error rate stays at zero.
