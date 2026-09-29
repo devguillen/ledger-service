@@ -108,6 +108,50 @@ class OutboxRelayIT extends IntegrationTest {
   }
 
   @Test
+  void aLateFailureHoldsBackOnlyThatAggregateWhileOthersKeepFlowing() {
+    drain();
+    UUID a = UUID.randomUUID();
+    UUID b = UUID.randomUUID();
+    UUID c = UUID.randomUUID();
+    UUID a1 = pendingEvent(a, 1);
+    UUID b1 = pendingEvent(b, 2);
+    UUID a2 = pendingEvent(a, 3);
+    UUID c1 = pendingEvent(c, 4);
+    var sender = new ScriptedSender().failLater(a);
+
+    int published = relayWith(sender).relayBatch();
+
+    assertThat(published).isEqualTo(2);
+    assertThat(publishedAt(b1)).isNotNull();
+    assertThat(publishedAt(c1)).isNotNull();
+    assertThat(publishedAt(a1)).as("the failed event is retried later").isNull();
+    assertThat(publishedAt(a2)).as("held back so it cannot overtake a1").isNull();
+    assertThat(attempts(a1)).isEqualTo(1);
+    assertThat(lastError(a1)).contains("partition unavailable");
+    drain();
+  }
+
+  @Test
+  void aSynchronousSendFailureStopsIssuingFurtherSends() {
+    drain();
+    UUID x = UUID.randomUUID();
+    UUID x1 = pendingEvent(x, 1);
+    pendingEvent(UUID.randomUUID(), 2);
+    pendingEvent(UUID.randomUUID(), 3);
+    var sender = new ScriptedSender().throwOnSend(x);
+
+    int published = relayWith(sender).relayBatch();
+
+    assertThat(published).isZero();
+    assertThat(sender.sentKeys)
+        .as("no sends after the one that failed synchronously")
+        .containsExactly(x.toString());
+    assertThat(attempts(x1)).isEqualTo(1);
+    assertThat(lastError(x1)).contains("metadata unavailable");
+    drain();
+  }
+
+  @Test
   void housekeepingPurgesOnlyPublishedEventsOlderThanTheCutoff() {
     UUID published = outboxIdOf(api().openAccount(alice, "BRL").id());
     drain();
@@ -119,6 +163,77 @@ class OutboxRelayIT extends IntegrationTest {
     assertThat(exists(published)).isFalse();
     assertThat(exists(pending)).isTrue();
     drain();
+  }
+
+  /** Sends succeed unless scripted otherwise for a record key (the aggregate id). */
+  private static final class ScriptedSender implements EventSender {
+
+    final List<String> sentKeys = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.Set<String> failLater = new java.util.HashSet<>();
+    private final java.util.Set<String> throwOnSend = new java.util.HashSet<>();
+
+    ScriptedSender failLater(UUID key) {
+      failLater.add(key.toString());
+      return this;
+    }
+
+    ScriptedSender throwOnSend(UUID key) {
+      throwOnSend.add(key.toString());
+      return this;
+    }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<?> send(
+        org.apache.kafka.clients.producer.ProducerRecord<String, String> record) {
+      sentKeys.add(record.key());
+      if (throwOnSend.contains(record.key())) {
+        throw new IllegalStateException("metadata unavailable");
+      }
+      if (failLater.contains(record.key())) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> {
+              throw new IllegalStateException("partition unavailable");
+            },
+            java.util.concurrent.CompletableFuture.delayedExecutor(
+                50, java.util.concurrent.TimeUnit.MILLISECONDS));
+      }
+      return java.util.concurrent.CompletableFuture.completedFuture(null);
+    }
+  }
+
+  private OutboxRelay relayWith(EventSender sender) {
+    return new OutboxRelay(jdbc, transactions, sender, properties, json, meters, clock);
+  }
+
+  /**
+   * An unpublished event for {@code aggregateId}; {@code order} fixes its position in the queue.
+   */
+  private UUID pendingEvent(UUID aggregateId, int order) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, created_at) "
+                + "VALUES (?, 'TEST', ?, 'TestEvent', '{}'::jsonb, ?)")
+        .params(
+            id,
+            aggregateId,
+            java.time.OffsetDateTime.ofInstant(
+                clock.instant().plusMillis(order), java.time.ZoneOffset.UTC))
+        .update();
+    return id;
+  }
+
+  private int attempts(UUID eventId) {
+    return jdbc.sql("SELECT attempts FROM outbox_events WHERE id = ?")
+        .param(eventId)
+        .query(Integer.class)
+        .single();
+  }
+
+  private String lastError(UUID eventId) {
+    return jdbc.sql("SELECT last_error FROM outbox_events WHERE id = ?")
+        .param(eventId)
+        .query(String.class)
+        .single();
   }
 
   private void drain() {

@@ -17,12 +17,22 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   `HoldVoided`, `HoldExpired`) to an `outbox_events` table **in the same transaction** as the
   business change.
 - A relay claims the oldest unpublished rows with
-  `ORDER BY created_at, id LIMIT n FOR UPDATE SKIP LOCKED`, publishes each synchronously to the
-  topic `ledger.events.v1`, then marks it published. Publishing waits for the broker with
-  `acks=all`, the producer is idempotent, and timeouts are bounded so a broker outage cannot hold
-  a database transaction for long.
-- The relay stops the batch at the first failure and records `attempts` and `last_error`, so later
-  events are not published ahead of a stuck one. The next run retries.
+  `ORDER BY created_at, id LIMIT n FOR UPDATE SKIP LOCKED`, publishes them to the topic
+  `ledger.events.v1`, and marks the acknowledged ones published in one statement.
+  - The producer is idempotent and uses `acks=all`.
+  - It hands the whole batch to Kafka without waiting per event (pipelining), then collects
+    acknowledgements against **one deadline for the batch**.
+  - `max.block.ms` and the send timeout are both a few seconds, so a broker outage holds the
+    claim transaction for seconds, not minutes.
+- **Failures:**
+  - **A synchronous send failure** (for example, no metadata because the broker is down) stops
+    the batch, because the following sends would block the same way.
+  - **An asynchronous failure** of an event holds back the remaining events of **that aggregate**
+    in the batch, so they are re-sent after the failed one instead of overtaking it. Other
+    aggregates keep flowing.
+  - Every failure records `attempts` and `last_error`, and the next run retries.
+  (Revised after code review round 2. The first pipelined version marked only the acknowledged
+  prefix, which caused duplicate storms and long blocking during outages.)
 - **Record key** is the aggregate id. **Headers** are `event-id` and `event-type`. **Value** is an
   envelope: `{eventId, eventType, occurredAt, aggregateType, aggregateId, data}`.
 - The backlog is exposed as `ledger.outbox.pending`, a gauge counted on scrape through a partial
@@ -41,6 +51,11 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   - `TransactionPosted` is keyed by transaction id, so events touching one account may land in
     different partitions. A consumer that maintains per-account balances should use the postings'
     account ids and its own ordering, or read balances from the API.
-- The relay holds a database transaction while it talks to Kafka, which is bounded by the send
-  timeout and the batch size. At higher volume the next step is logical decoding (Debezium) from
-  the same table, with no code changes in the use cases.
+- **Ordering after a failure:** if an event fails with an error that affects only that one
+  record, a later event of the same aggregate may already sit in Kafka. The relay re-sends that
+  later event after the failed one succeeds, so consumers that deduplicate on `event-id` must keep
+  the latest position rather than the first occurrence. A permanently failing (poison) event keeps
+  blocking its own aggregate until someone fixes it (runbook).
+- The relay holds a database transaction while it talks to Kafka. The time is bounded by one
+  batch deadline. At higher volume the next step is logical decoding (Debezium) from the same
+  table, with no code changes in the use cases.

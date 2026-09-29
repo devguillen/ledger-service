@@ -10,9 +10,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -103,30 +107,55 @@ public class OutboxRelay {
   }
 
   /**
-   * Sends the whole batch at once (the idempotent producer keeps per-partition order), then waits
-   * for acknowledgements in order. Only the acknowledged prefix is marked published; anything after
-   * the first failure is sent again on the next run, which at-least-once delivery allows.
+   * Hands the batch to the producer without waiting per event, then collects acknowledgements
+   * against one deadline for the whole batch.
+   *
+   * <ul>
+   *   <li>A send that fails synchronously (e.g. no metadata because the broker is down) stops the
+   *       batch: the next sends would block the same way.
+   *   <li>A later failure holds back the rest of <em>that aggregate's</em> events in the batch, so
+   *       they are re-sent after the failed one instead of overtaking it; other aggregates keep
+   *       flowing.
+   *   <li>Only acknowledged events are marked published, so delivery stays at least once.
+   * </ul>
    */
   private int publish(List<Row> rows) {
+    List<Row> sent = new ArrayList<>(rows.size());
     List<CompletableFuture<?>> acks = new ArrayList<>(rows.size());
     for (Row row : rows) {
-      acks.add(sendSafely(row));
-    }
-    List<UUID> acknowledged = new ArrayList<>(rows.size());
-    for (int i = 0; i < rows.size(); i++) {
+      CompletableFuture<?> ack;
       try {
-        acks.get(i).get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
-        acknowledged.add(rows.get(i).id());
+        ack = sender.send(record(row));
+      } catch (RuntimeException e) {
+        markFailed(row, e);
+        break;
+      }
+      if (ack.isCompletedExceptionally()) {
+        markFailed(row, failureOf(ack));
+        break;
+      }
+      sent.add(row);
+      acks.add(ack);
+    }
+
+    long deadline = System.nanoTime() + properties.sendTimeout().toNanos();
+    Set<UUID> failedAggregates = new HashSet<>();
+    List<UUID> acknowledged = new ArrayList<>(sent.size());
+    for (int i = 0; i < sent.size(); i++) {
+      Row row = sent.get(i);
+      if (failedAggregates.contains(row.aggregateId())) {
+        continue; // an earlier event of this aggregate failed; keep order by retrying both later
+      }
+      try {
+        acks.get(i).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        acknowledged.add(row.id());
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        markFailed(rows.get(i), e);
+        markFailed(row, e);
         break;
-      } catch (ExecutionException e) {
-        markFailed(rows.get(i), e.getCause() instanceof Exception cause ? cause : e);
-        break;
-      } catch (TimeoutException e) {
-        markFailed(rows.get(i), e);
-        break;
+      } catch (ExecutionException | TimeoutException e) {
+        failedAggregates.add(row.aggregateId());
+        markFailed(row, e instanceof ExecutionException failure ? unwrap(failure) : e);
       }
     }
     if (!acknowledged.isEmpty()) {
@@ -140,12 +169,17 @@ public class OutboxRelay {
     return acknowledged.size();
   }
 
-  private CompletableFuture<?> sendSafely(Row row) {
+  private static Exception failureOf(CompletableFuture<?> failed) {
     try {
-      return sender.send(record(row));
-    } catch (RuntimeException e) {
-      return CompletableFuture.failedFuture(e);
+      failed.join();
+      return new IllegalStateException("future reported failure but completed");
+    } catch (CompletionException | CancellationException e) {
+      return e.getCause() instanceof Exception cause ? cause : e;
     }
+  }
+
+  private static Exception unwrap(ExecutionException e) {
+    return e.getCause() instanceof Exception cause ? cause : e;
   }
 
   private ProducerRecord<String, String> record(Row row) {
