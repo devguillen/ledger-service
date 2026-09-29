@@ -43,14 +43,23 @@ critical.** Money state disagrees with the journal.
    FROM accounts a LEFT JOIN postings p ON p.account_id = a.id
    WHERE a.id = '<account id>' GROUP BY a.balance;
    ```
-4. The journal (postings) is the source of truth. Restore the cached balance from it **inside a
-   transaction that locks the row**, then have a second engineer review before commit:
+4. The journal (postings) is the source of truth. Get the repair reviewed **before** you touch
+   the row, then apply it in one short transaction.
+
+   Never hold an account lock while people talk. Every request for that account would queue
+   behind it (a settlement account serves all deposits and withdrawals). Clients would see `503`
+   once the 3 s `lock_timeout` expires, and the pool would fill up.
    ```sql
+   -- (a) Read-only: capture the expected value and have a second engineer review it.
+   SELECT balance, (SELECT COALESCE(SUM(amount), 0) FROM postings WHERE account_id = '<id>') AS expected
+   FROM accounts WHERE id = '<id>';
+
+   -- (b) Apply in one statement (sub-second lock), and only if nothing changed since (a).
    BEGIN;
-   SELECT * FROM accounts WHERE id = '<id>' FOR UPDATE;
+   SET LOCAL lock_timeout = '2s';
    UPDATE accounts SET balance = (SELECT COALESCE(SUM(amount), 0) FROM postings WHERE account_id = '<id>')
-   WHERE id = '<id>';
-   COMMIT;
+   WHERE id = '<id>' AND balance = <balance seen in (a)>;
+   COMMIT;   -- "UPDATE 0" means the row moved on; go back to (a)
    ```
 5. The next reconciliation run (every 5 minutes) clears the gauge. Write an incident report: how
    did a balance change without a posting?
@@ -90,6 +99,16 @@ not receiving events. No money is at risk, because events are durable in Postgre
 
 **Alert:** `LedgerSlowRequests` (p99 > 500 ms). Requests that touch the same account queue on its
 row lock (ADR-0002).
+
+Waits are bounded:
+
+- A statement waits at most `DB_LOCK_TIMEOUT` (3 s) for a row lock and runs for at most
+  `DB_STATEMENT_TIMEOUT` (30 s).
+- A request waits at most `DB_CONNECTION_TIMEOUT_MS` (5 s) for a pooled connection.
+
+Past those limits the client gets `503 TEMPORARILY_UNAVAILABLE` with `Retry-After: 1`. The
+transaction rolled back together with its idempotency key, so retrying with the same key is safe.
+A rise in 503s is therefore the first symptom of contention.
 
 1. Find the hot rows:
    ```sql

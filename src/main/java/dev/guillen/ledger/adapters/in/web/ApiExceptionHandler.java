@@ -7,12 +7,15 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,6 +42,24 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     HttpStatus status = ErrorStatus.of(ex.code());
     return ResponseEntity.status(status)
         .body(Problems.of(status, ex.code().name(), ex.getMessage(), traceIds.current()));
+  }
+
+  /**
+   * Lock or statement timeouts, deadlock victims and an exhausted connection pool are temporary.
+   * The transaction rolled back (including its idempotency key), so the client can safely retry
+   * with the same key.
+   */
+  @ExceptionHandler({TransientDataAccessException.class, CannotGetJdbcConnectionException.class})
+  ResponseEntity<ProblemDetail> handleTransient(DataAccessException ex) {
+    log.warn("Transient database failure, asking the client to retry: {}", ex.getMessage());
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+        .header(HttpHeaders.RETRY_AFTER, "1")
+        .body(
+            Problems.of(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "TEMPORARILY_UNAVAILABLE",
+                "The ledger is busy; retry shortly with the same Idempotency-Key",
+                traceIds.current()));
   }
 
   @ExceptionHandler(Exception.class)

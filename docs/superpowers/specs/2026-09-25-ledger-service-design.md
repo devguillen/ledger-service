@@ -231,6 +231,7 @@ Errors use `application/problem+json` (RFC 9457).
 | `ACCOUNT_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `HOLD_NOT_FOUND`, `NOT_FOUND` (unknown route) | 404 |
 | `HOLD_NOT_ACTIVE`, `HOLD_EXPIRED`, `TRANSACTION_ALREADY_REVERSED` | 409 |
 | `INSUFFICIENT_FUNDS`, `CURRENCY_MISMATCH`, `UNSUPPORTED_CURRENCY`, `SAME_ACCOUNT`, `INVALID_ACCOUNT_TYPE`, `CAPTURE_EXCEEDS_HOLD`, `REVERSAL_NOT_ALLOWED`, `IDEMPOTENCY_KEY_REUSED` | 422 |
+| `TEMPORARILY_UNAVAILABLE` | 503 + `Retry-After` (lock/statement timeout, exhausted pool; retry with the same key; added after code review round 2) |
 | `INTERNAL_ERROR` | 500 (generic message; details only in logs) |
 
 Every problem body includes `code` and `traceId`.
