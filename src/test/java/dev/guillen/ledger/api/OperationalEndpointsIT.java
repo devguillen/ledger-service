@@ -36,7 +36,8 @@ class OperationalEndpointsIT extends IntegrationTest {
         .contains("ledger_transactions_posted_total{")
         .contains("ledger_outbox_pending")
         .contains("ledger_reconciliation_mismatches")
-        .contains("http_server_requests_seconds");
+        // Buckets feed the p95/p99 panels and the LedgerSlowRequests alert.
+        .contains("http_server_requests_seconds_bucket{");
   }
 
   @Test
