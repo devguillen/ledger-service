@@ -122,6 +122,8 @@ class MovementsApiIT extends IntegrationTest {
 
     assertThat(transfer.status()).isEqualTo(422);
     assertThat(transfer.code()).isEqualTo("CURRENCY_MISMATCH");
+    // The destination belongs to someone else: say nothing about it.
+    assertThat(transfer.text("detail")).doesNotContain("USD").doesNotContain(dollars.toString());
   }
 
   @Test

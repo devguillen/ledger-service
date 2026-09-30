@@ -1,7 +1,5 @@
 package dev.guillen.ledger.domain.transaction;
 
-import dev.guillen.ledger.domain.ErrorCode;
-import dev.guillen.ledger.domain.LedgerException;
 import dev.guillen.ledger.domain.account.Account;
 import dev.guillen.ledger.domain.account.AccountId;
 import java.util.ArrayList;
@@ -27,9 +25,7 @@ public final class Ledger {
             "Account " + posting.accountId() + " was not loaded for transaction " + tx.id());
       }
       if (account.currency() != tx.currency()) {
-        throw new LedgerException(
-            ErrorCode.CURRENCY_MISMATCH,
-            "Account " + account.id() + " is in " + account.currency() + ", not " + tx.currency());
+        throw LedgerTransaction.currencyMismatch(tx.currency());
       }
       account.checkCanApply(posting.amount());
       targets.add(account);

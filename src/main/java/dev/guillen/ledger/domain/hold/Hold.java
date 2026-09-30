@@ -76,14 +76,7 @@ public final class Hold {
             "Account " + account.id() + " is not a customer account");
       }
       if (account.currency() != money.currency()) {
-        throw new LedgerException(
-            ErrorCode.CURRENCY_MISMATCH,
-            "Account "
-                + account.id()
-                + " is in "
-                + account.currency()
-                + ", not "
-                + money.currency());
+        throw LedgerTransaction.currencyMismatch(money.currency());
       }
     }
     source.placeHold(money.amount());

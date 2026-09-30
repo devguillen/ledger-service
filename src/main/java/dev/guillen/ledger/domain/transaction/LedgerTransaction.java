@@ -178,15 +178,17 @@ public record LedgerTransaction(
   private static void requireCurrency(Money money, Account... accounts) {
     for (Account account : accounts) {
       if (account.currency() != money.currency()) {
-        throw new LedgerException(
-            ErrorCode.CURRENCY_MISMATCH,
-            "Account "
-                + account.id()
-                + " is in "
-                + account.currency()
-                + ", not "
-                + money.currency());
+        throw currencyMismatch(money.currency());
       }
     }
+  }
+
+  /**
+   * Names only the requested currency: one of the accounts may belong to someone else, whose
+   * details must not leak through an error message.
+   */
+  public static LedgerException currencyMismatch(CurrencyCode requested) {
+    return new LedgerException(
+        ErrorCode.CURRENCY_MISMATCH, "Not every account involved is held in " + requested);
   }
 }
