@@ -63,10 +63,10 @@ class SecurityConfig {
                     .hasAuthority(OPERATOR)
                     .requestMatchers("/v1/holds", "/v1/holds/**")
                     .hasAuthority(OPERATOR)
-                    .requestMatchers("/v1/**")
-                    .hasAnyAuthority(WALLET, OPERATOR)
+                    // Everything else, including unknown routes, needs a ledger scope: anonymous
+                    // callers get 401, authorized callers reach MVC (404 for unknown routes).
                     .anyRequest()
-                    .denyAll())
+                    .hasAnyAuthority(WALLET, OPERATOR))
         .oauth2ResourceServer(
             oauth ->
                 oauth

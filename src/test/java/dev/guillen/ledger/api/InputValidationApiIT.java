@@ -71,6 +71,16 @@ class InputValidationApiIT extends IntegrationTest {
   }
 
   @Test
+  void anUnknownRouteOutsideTheApiIsNotFoundForAuthorizedCallersAndHiddenFromAnonymousOnes() {
+    Api.Response authorized = api().get("/nothing-here", ALICE);
+    Api.Response anonymous = api().get("/nothing-here", null);
+
+    assertThat(authorized.status()).isEqualTo(404);
+    assertThat(authorized.code()).isEqualTo("NOT_FOUND");
+    assertThat(anonymous.status()).isEqualTo(401);
+  }
+
+  @Test
   void anUnknownRouteIsNotFound() {
     Api.Response response = api().get("/v1/nothing-here", ALICE);
 
