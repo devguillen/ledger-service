@@ -146,6 +146,7 @@ class HoldsApiIT extends IntegrationTest {
     assertThat(retry.status()).isEqualTo(200);
     assertThat(retry.replayed()).isTrue();
     assertThat(retry.text("captureTransactionId")).isEqualTo(first.text("captureTransactionId"));
+    assertThat(retry.body()).as("a replay returns the original response").isEqualTo(first.body());
     assertThat(api().balance(merchant, to)).isEqualTo(1_000);
   }
 

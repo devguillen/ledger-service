@@ -127,6 +127,17 @@ class LedgerTransactionTest {
   }
 
   @Test
+  void descriptionsMustBeWellFormedUnicode() {
+    assertRejected(
+        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "rent \uD800", NOW),
+        ErrorCode.VALIDATION_FAILED);
+
+    // A proper surrogate pair (an emoji) is fine.
+    assertThat(LedgerTransaction.transfer(txId(), alice, bob, brl(1), "rent 💸", NOW).description())
+        .isEqualTo("rent 💸");
+  }
+
+  @Test
   void postingsMustBalanceToZero() {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> newTx(List.of(new Posting(alice.id(), -100), new Posting(bob.id(), 99))));

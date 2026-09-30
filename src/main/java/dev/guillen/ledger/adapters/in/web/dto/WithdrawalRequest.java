@@ -4,6 +4,7 @@ import dev.guillen.ledger.domain.Money;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
@@ -13,4 +14,5 @@ public record WithdrawalRequest(
     @NotNull UUID accountId,
     @NotNull @Positive @Max(Money.MAX_AMOUNT) Long amount,
     @NotBlank String currency,
-    @Size(max = 500) String description) {}
+    @Size(max = 500) @Pattern(regexp = FreeText.PATTERN, message = FreeText.MESSAGE)
+        String description) {}

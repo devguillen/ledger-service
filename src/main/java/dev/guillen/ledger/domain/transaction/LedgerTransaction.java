@@ -56,9 +56,10 @@ public record LedgerTransaction(
           ErrorCode.VALIDATION_FAILED,
           "Description must be at most " + MAX_DESCRIPTION_LENGTH + " characters");
     }
-    if (description != null && description.chars().anyMatch(Character::isISOControl)) {
+    if (description != null && !isWellFormedText(description)) {
       throw new LedgerException(
-          ErrorCode.VALIDATION_FAILED, "Description must not contain control characters");
+          ErrorCode.VALIDATION_FAILED,
+          "Description must not contain control characters or unpaired surrogates");
     }
     if ((type == TransactionType.REVERSAL) != (reverses != null)) {
       throw new IllegalArgumentException("Only reversals reference another transaction");
@@ -135,6 +136,13 @@ public record LedgerTransaction(
         postings.stream().map(p -> new Posting(p.accountId(), -p.amount())).toList();
     return new LedgerTransaction(
         reversalId, TransactionType.REVERSAL, currency, negated, reason, id, now);
+  }
+
+  /** No control characters and no unpaired UTF-16 surrogates (which cannot round-trip as UTF-8). */
+  private static boolean isWellFormedText(String text) {
+    return text.codePoints()
+        .noneMatch(
+            cp -> Character.isISOControl(cp) || Character.getType(cp) == Character.SURROGATE);
   }
 
   public Set<AccountId> accountIds() {

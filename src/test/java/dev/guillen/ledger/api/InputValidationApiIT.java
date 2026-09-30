@@ -42,6 +42,10 @@ class InputValidationApiIT extends IntegrationTest {
         Arguments.of(
             "description with a control character",
             body("10", "\"BRL\"", ",\"description\":\"rent\\u0007\"")),
+        // An unpaired UTF-16 surrogate is valid JSON but cannot be stored as UTF-8 faithfully.
+        Arguments.of(
+            "description with an unpaired surrogate",
+            body("10", "\"BRL\"", ",\"description\":\"rent\\ud800\"")),
         Arguments.of("broken JSON", "{\"sourceAccountId\":\"%s\",\"destinationAccountId\":\"%s\","),
         Arguments.of("empty body", ""),
         Arguments.of(
@@ -60,6 +64,18 @@ class InputValidationApiIT extends IntegrationTest {
     assertThat(response.status()).as(label).isEqualTo(400);
     assertThat(response.code()).as(label).isEqualTo("VALIDATION_FAILED");
     assertThat(api().balance(ALICE, from)).as(label).isEqualTo(1_000);
+  }
+
+  @Test
+  void freeTextIsRejectedAtTheEdgeWithAFieldError() {
+    setUpAccounts();
+    String json = body("10", "\"BRL\"", ",\"description\":\"rent\\u0000\"").formatted(from, to);
+
+    Api.Response response = api().post("/v1/transfers", ALICE, json);
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.body().get("errors").valueStream().map(e -> e.get("field").asString()))
+        .containsExactly("description");
   }
 
   @Test

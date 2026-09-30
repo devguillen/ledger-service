@@ -164,6 +164,7 @@ class MovementsApiIT extends IntegrationTest {
     assertThat(retry.status()).isEqualTo(201);
     assertThat(retry.replayed()).isTrue();
     assertThat(retry.id()).isEqualTo(first.id());
+    assertThat(retry.body()).as("a replay returns the original response").isEqualTo(first.body());
     assertThat(api().balance(alice, from)).isEqualTo(700);
   }
 

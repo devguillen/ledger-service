@@ -61,6 +61,7 @@ class AccountsApiIT extends IntegrationTest {
 
     assertThat(retry.status()).isEqualTo(201);
     assertThat(retry.id()).isEqualTo(first.id());
+    assertThat(retry.body()).as("a replay returns the original response").isEqualTo(first.body());
     assertThat(retry.replayed()).isTrue();
     assertThat(api().get("/v1/accounts", alice).body()).hasSize(1);
   }
