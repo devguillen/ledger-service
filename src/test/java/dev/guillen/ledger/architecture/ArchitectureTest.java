@@ -35,10 +35,16 @@ class ArchitectureTest {
           .should()
           .onlyDependOnClassesThat()
           .resideInAnyPackage(
-              "java..",
-              "org.slf4j..",
-              "dev.guillen.ledger.domain..",
-              "dev.guillen.ledger.application..");
+              "java..", "dev.guillen.ledger.domain..", "dev.guillen.ledger.application..");
+
+  /** Balances change only through Ledger.post, which validates every leg before applying any. */
+  @ArchTest
+  static final ArchRule onlyTheLedgerAppliesPostings =
+      noClasses()
+          .that()
+          .doNotHaveFullyQualifiedName("dev.guillen.ledger.domain.transaction.Ledger")
+          .should()
+          .callMethod("dev.guillen.ledger.domain.account.Account", "applyPosting", "long");
 
   @ArchTest
   static final ArchRule inboundAdaptersDoNotReachOutboundAdapters =

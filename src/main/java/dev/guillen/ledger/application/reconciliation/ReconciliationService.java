@@ -5,13 +5,12 @@ import dev.guillen.ledger.application.port.ReconciliationQueries;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-/** Independently re-derives the ledger's invariants from stored data and reports every breach. */
+/**
+ * Independently re-derives the ledger's invariants from stored data and reports every breach. The
+ * caller decides how to surface the report (the scheduled job logs each mismatch at ERROR).
+ */
 public final class ReconciliationService {
-
-  private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
 
   private final ReconciliationQueries queries;
   private final LedgerMetrics metrics;
@@ -29,13 +28,6 @@ public final class ReconciliationService {
     mismatches.addAll(queries.currencyTotals());
     mismatches.addAll(queries.negativeCustomerFunds());
     mismatches.addAll(queries.heldVersusActiveHolds());
-    for (Mismatch mismatch : mismatches) {
-      log.error(
-          "Ledger invariant violated: {} for {} ({})",
-          mismatch.invariant(),
-          mismatch.subject(),
-          mismatch.detail());
-    }
     metrics.reconciliationMismatches(mismatches.size());
     return new ReconciliationReport(clock.instant(), mismatches);
   }

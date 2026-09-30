@@ -57,6 +57,14 @@ class LedgerJobs {
     var report = reconciliation.reconcile();
     if (report.clean()) {
       log.info("Reconciliation clean");
+      return;
+    }
+    for (var mismatch : report.mismatches()) {
+      log.error(
+          "Ledger invariant violated: {} for {} ({})",
+          mismatch.invariant(),
+          mismatch.subject(),
+          mismatch.detail());
     }
   }
 
