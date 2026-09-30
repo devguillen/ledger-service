@@ -36,6 +36,8 @@ spring:
           # Keys are fetched from the JWK set; the issuer claim is still validated.
           issuer-uri: ${JWT_ISSUER_URI:http://localhost:8090/default}
           jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8090/default/jwks}
+          # Tokens must be minted for this service; a token for another API on the same IdP is refused.
+          audiences: ${JWT_AUDIENCES:ledger-service}
 
 server:
   port: ${PORT:8080}

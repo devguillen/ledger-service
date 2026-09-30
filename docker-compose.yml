@@ -73,7 +73,7 @@ services:
       JWT_ISSUER_URI: http://localhost:${OAUTH_PORT:-18090}/default
       JWT_JWK_SET_URI: http://mock-oauth2:8080/default/jwks
       # Reject tokens minted for other services on the same identity provider.
-      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES: ledger-service
+      JWT_AUDIENCES: ledger-service
     ports:
       - "${LEDGER_API_PORT:-18080}:8080"
       - "${LEDGER_MANAGEMENT_PORT:-18081}:8081"

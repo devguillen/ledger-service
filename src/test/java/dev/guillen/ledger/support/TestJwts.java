@@ -19,6 +19,7 @@ import java.util.UUID;
 public final class TestJwts {
 
   public static final String ISSUER = "https://test-issuer";
+  public static final String AUDIENCE = "ledger-service";
   public static final String WALLET = "wallet";
   public static final String OPERATOR = "ledger:operator";
 
@@ -41,20 +42,25 @@ public final class TestJwts {
   }
 
   public static String token(String subject, String scope) {
-    return sign(KEYS, claims(subject, scope, ISSUER, Instant.now().plus(Duration.ofMinutes(5))));
+    return sign(KEYS, claims(subject, scope, ISSUER, AUDIENCE, inFiveMinutes()));
   }
 
   public static String expiredToken(String subject, String scope) {
-    return sign(KEYS, claims(subject, scope, ISSUER, Instant.now().minus(Duration.ofMinutes(5))));
+    return sign(
+        KEYS, claims(subject, scope, ISSUER, AUDIENCE, Instant.now().minus(Duration.ofMinutes(5))));
   }
 
   public static String tokenWithIssuer(String subject, String scope, String issuer) {
-    return sign(KEYS, claims(subject, scope, issuer, Instant.now().plus(Duration.ofMinutes(5))));
+    return sign(KEYS, claims(subject, scope, issuer, AUDIENCE, inFiveMinutes()));
+  }
+
+  /** A token the same issuer minted for a different service. */
+  public static String tokenForAudience(String subject, String scope, String audience) {
+    return sign(KEYS, claims(subject, scope, ISSUER, audience, inFiveMinutes()));
   }
 
   public static String tokenSignedByAnotherKey(String subject, String scope) {
-    return sign(
-        OTHER_KEYS, claims(subject, scope, ISSUER, Instant.now().plus(Duration.ofMinutes(5))));
+    return sign(OTHER_KEYS, claims(subject, scope, ISSUER, AUDIENCE, inFiveMinutes()));
   }
 
   /** Reads the subject back out of a token minted here (no verification needed in tests). */
@@ -66,11 +72,17 @@ public final class TestJwts {
     }
   }
 
-  private static JWTClaimsSet claims(String subject, String scope, String issuer, Instant expiry) {
+  private static Instant inFiveMinutes() {
+    return Instant.now().plus(Duration.ofMinutes(5));
+  }
+
+  private static JWTClaimsSet claims(
+      String subject, String scope, String issuer, String audience, Instant expiry) {
     var builder =
         new JWTClaimsSet.Builder()
             .subject(subject)
             .issuer(issuer)
+            .audience(audience)
             .issueTime(Date.from(Instant.now().minusSeconds(60)))
             .expirationTime(Date.from(expiry));
     if (scope != null) {
