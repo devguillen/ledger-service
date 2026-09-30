@@ -19,7 +19,7 @@ ArchUnit · k6 · GitHub Actions.
 
 | Problem | How it is solved | Proof |
 |---|---|---|
-| Two requests spend the same money | Rows locked with `SELECT … ORDER BY id FOR UPDATE` in one DB transaction ([ADR-0002](docs/adr/0002-pessimistic-ordered-row-locking.md)) | `ConcurrencyIT`: 50 parallel withdrawals of 100 from 1,000 → exactly 10 succeed |
+| Two requests spend the same money | Rows locked with `SELECT … ORDER BY id FOR NO KEY UPDATE` in one DB transaction ([ADR-0002](docs/adr/0002-pessimistic-ordered-row-locking.md)) | `ConcurrencyIT`: 50 parallel withdrawals of 100 from 1,000 → exactly 10 succeed |
 | Deadlocks between opposing transfers | Locks always taken in ascending id order; holds before accounts | Removing the `ORDER BY` makes the test fail with Postgres "deadlock detected" |
 | Retries pay twice | Idempotency key claimed **inside** the business transaction ([ADR-0003](docs/adr/0003-idempotency-semantics.md)) | 30 identical concurrent requests → one transaction, 29 replays |
 | Money created or destroyed | Signed postings sum to zero, checked in the domain and again by a deferred DB trigger at commit ([ADR-0004](docs/adr/0004-signed-double-entry-minor-units.md)) | Property-based test: 1,000 random operation sequences keep every invariant |

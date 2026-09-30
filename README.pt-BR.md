@@ -20,7 +20,7 @@ ArchUnit · k6 · GitHub Actions.
 
 | Problema | Como é resolvido | Prova |
 |---|---|---|
-| Duas requisições gastam o mesmo dinheiro | Linhas travadas com `SELECT … ORDER BY id FOR UPDATE` numa única transação do banco ([ADR-0002](docs/adr/0002-pessimistic-ordered-row-locking.md)) | `ConcurrencyIT`: 50 saques paralelos de 100 numa conta com 1.000 → exatamente 10 passam |
+| Duas requisições gastam o mesmo dinheiro | Linhas travadas com `SELECT … ORDER BY id FOR NO KEY UPDATE` numa única transação do banco ([ADR-0002](docs/adr/0002-pessimistic-ordered-row-locking.md)) | `ConcurrencyIT`: 50 saques paralelos de 100 numa conta com 1.000 → exatamente 10 passam |
 | Deadlock entre transferências opostas | Locks sempre em ordem crescente de id; reservas antes de contas | Sem o `ORDER BY`, o teste falha com "deadlock detected" do Postgres |
 | Retentativa paga duas vezes | Chave de idempotência reservada **dentro** da transação de negócio ([ADR-0003](docs/adr/0003-idempotency-semantics.md)) | 30 requisições idênticas simultâneas → 1 transação e 29 replays |
 | Dinheiro criado ou destruído | Lançamentos com sinal somam zero, verificado no domínio e de novo por um trigger diferido no commit ([ADR-0004](docs/adr/0004-signed-double-entry-minor-units.md)) | Teste de propriedade: 1.000 sequências aleatórias de operações preservam todas as invariantes |

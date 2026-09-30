@@ -72,7 +72,7 @@ sequenceDiagram
     M->>DB: SELECT key record
     M-->>W: stored transaction (replayed) or 422 if fingerprint differs
   else first time
-    M->>DB: SELECT accounts WHERE id IN (from, to) ORDER BY id FOR UPDATE
+    M->>DB: SELECT accounts WHERE id IN (from, to) ORDER BY id FOR NO KEY UPDATE
     M->>M: ownership check, Ledger.post (validate all legs, then apply)
     M->>DB: UPDATE balances, INSERT transaction + postings (balance_after)
     M->>DB: INSERT outbox_events (TransactionPosted)

@@ -83,9 +83,11 @@ class JdbcAccountRepository implements AccountRepository {
     if (ids.isEmpty()) {
       return Map.of();
     }
-    // ORDER BY before FOR UPDATE makes every caller acquire row locks in the same order.
+    // ORDER BY makes every caller acquire row locks in the same order. NO KEY UPDATE is the
+    // precise mode: writers exclude each other, but foreign-key checks from rows that merely
+    // reference an account (FOR KEY SHARE) are not blocked.
     List<Account> locked =
-        jdbc.sql(SELECT + "WHERE id IN (:ids) ORDER BY id FOR UPDATE")
+        jdbc.sql(SELECT + "WHERE id IN (:ids) ORDER BY id FOR NO KEY UPDATE")
             .param("ids", uuids(ids))
             .query(JdbcAccountRepository::map)
             .list();

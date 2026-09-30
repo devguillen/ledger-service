@@ -22,11 +22,17 @@ Option 3. Every mutating use case runs in one PostgreSQL transaction (READ COMMI
 rows it will touch before reading their state:
 
 ```sql
-SELECT ... FROM accounts WHERE id IN (...) ORDER BY id FOR UPDATE
+SELECT ... FROM accounts WHERE id IN (...) ORDER BY id FOR NO KEY UPDATE
 ```
 
 - Locks are always taken in ascending id order, so two transactions can never wait on each other
   in a cycle.
+- `FOR NO KEY UPDATE` is the precise mode:
+  - Writers still exclude each other.
+  - It does not conflict with the `FOR KEY SHARE` locks that foreign-key checks take when a row
+    merely *references* an account, such as a new hold pointing at a merchant.
+  - That is why authorizing a hold locks only the source account. The destination is read, because
+    its type and currency never change, so a busy merchant account never delays authorizations.
 - When a hold is involved, the hold row is locked first, then its accounts. No path locks accounts
   and then a hold.
 - The expiry sweeper claims due holds with `FOR UPDATE SKIP LOCKED`. It never waits on a hold that
@@ -48,7 +54,8 @@ Several layers enforce the invariants:
 - Correctness is simple to argue and is tested. `ConcurrencyIT` runs 32 threads against the real
   API: double spends, opposing transfers, and racing captures, voids and sweeps. Removing the
   `ORDER BY` makes the deadlock test fail with Postgres "deadlock detected". Removing the
-  `FOR UPDATE` makes the lock test fail.
+  `FOR NO KEY UPDATE` makes the lock test fail. Both checks were re-run after the switch from
+  `FOR UPDATE`.
 - **Hot accounts serialize.** Every deposit and withdrawal touches the currency's settlement
   account, so their throughput is bounded by one row lock (see `docs/load-test.md`). The known
   scale-out path is to split each settlement account into N sub-accounts, pick one per request

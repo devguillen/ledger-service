@@ -78,16 +78,15 @@ public final class HoldService {
         idempotent(
             request,
             () -> {
-              Map<AccountId, Account> locked = accounts.lockAll(List.of(source, destination));
-              Account from = require(locked, source);
+              // Only the source's funds change. The destination is read, not locked: its type and
+              // currency never change, so a busy merchant account never delays authorizations.
+              Account from = require(accounts.lockAll(List.of(source)), source);
+              Account to =
+                  accounts
+                      .findById(destination)
+                      .orElseThrow(() -> AccessPolicy.accountNotFound(destination.toString()));
               Hold hold =
-                  Hold.authorize(
-                      new HoldId(ids.next()),
-                      from,
-                      require(locked, destination),
-                      money,
-                      ttl,
-                      clock.instant());
+                  Hold.authorize(new HoldId(ids.next()), from, to, money, ttl, clock.instant());
               accounts.saveBalances(List.of(from));
               holds.insert(hold);
               outbox.append(HoldEvents.authorized(hold));

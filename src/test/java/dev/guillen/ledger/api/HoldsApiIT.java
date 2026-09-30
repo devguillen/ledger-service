@@ -14,9 +14,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class HoldsApiIT extends IntegrationTest {
 
@@ -24,6 +28,7 @@ class HoldsApiIT extends IntegrationTest {
   @Autowired MutableClock clock;
   @Autowired JdbcClient jdbc;
   @Autowired MeterRegistry meters;
+  @Autowired TransactionTemplate transactions;
 
   private final String payer = TestJwts.wallet();
   private final String merchant = TestJwts.wallet();
@@ -48,6 +53,37 @@ class HoldsApiIT extends IntegrationTest {
     assertThat(account.number("balance")).isEqualTo(10_000);
     assertThat(account.number("heldAmount")).isEqualTo(4_000);
     assertThat(account.number("availableBalance")).isEqualTo(6_000);
+  }
+
+  @Test
+  void authorizingNeverWaitsForWritersOfTheMerchantAccount() throws Exception {
+    UUID from = api().fundedAccount(payer, "BRL", 10_000);
+    UUID to = api().openAccount(merchant, "BRL").id();
+    var merchantBusy = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    // Another transaction is moving money on the merchant account (writers lock NO KEY UPDATE).
+    CompletableFuture<Void> writer =
+        CompletableFuture.runAsync(
+            () ->
+                transactions.executeWithoutResult(
+                    status -> {
+                      jdbc.sql("SELECT id FROM accounts WHERE id = ? FOR NO KEY UPDATE")
+                          .param(to)
+                          .query(UUID.class)
+                          .single();
+                      merchantBusy.countDown();
+                      awaitQuietly(release);
+                    }));
+    assertThat(merchantBusy.await(10, TimeUnit.SECONDS)).isTrue();
+
+    long started = System.nanoTime();
+    Api.Response hold = authorize(from, to, 1_000, null);
+    Duration took = Duration.ofNanos(System.nanoTime() - started);
+    release.countDown();
+    writer.get(10, TimeUnit.SECONDS);
+
+    assertThat(hold.status()).isEqualTo(201);
+    assertThat(took).isLessThan(Duration.ofSeconds(2));
   }
 
   @Test
@@ -199,6 +235,14 @@ class HoldsApiIT extends IntegrationTest {
 
     assertThat(eventsFor(captured)).containsExactly("HoldAuthorized", "HoldCaptured");
     assertThat(eventsFor(voided)).containsExactly("HoldAuthorized", "HoldVoided");
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await(30, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private List<String> eventsFor(UUID hold) {
