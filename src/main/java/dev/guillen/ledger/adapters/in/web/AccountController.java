@@ -3,6 +3,7 @@ package dev.guillen.ledger.adapters.in.web;
 import dev.guillen.ledger.adapters.in.web.dto.AccountPageResponse;
 import dev.guillen.ledger.adapters.in.web.dto.AccountResponse;
 import dev.guillen.ledger.adapters.in.web.dto.OpenAccountRequest;
+import dev.guillen.ledger.adapters.in.web.dto.StatementEntryResponse;
 import dev.guillen.ledger.adapters.in.web.dto.StatementResponse;
 import dev.guillen.ledger.application.Caller;
 import dev.guillen.ledger.application.account.AccountPage;
@@ -11,12 +12,14 @@ import dev.guillen.ledger.application.account.StatementPage;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.account.Account;
 import dev.guillen.ledger.domain.account.AccountId;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.net.URI;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,10 +29,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/v1/accounts")
+@Tag(name = "Accounts", description = "Customer wallets and their statements")
 class AccountController {
 
   private final AccountService accounts;
@@ -41,7 +46,8 @@ class AccountController {
   }
 
   @PostMapping
-  ResponseEntity<AccountResponse> open(
+  @ResponseStatus(HttpStatus.CREATED)
+  ResponseEntity<AccountResponse> openAccount(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody OpenAccountRequest body,
       JwtAuthenticationToken authentication,
@@ -56,7 +62,7 @@ class AccountController {
   }
 
   @GetMapping
-  AccountPageResponse listMine(
+  AccountPageResponse listAccounts(
       @RequestParam(required = false) String cursor,
       @RequestParam(defaultValue = "20") @Min(1) @Max(AccountService.MAX_PAGE_SIZE) int limit,
       JwtAuthenticationToken authentication) {
@@ -68,12 +74,12 @@ class AccountController {
   }
 
   @GetMapping("/{id}")
-  AccountResponse get(@PathVariable UUID id, JwtAuthenticationToken authentication) {
+  AccountResponse getAccount(@PathVariable UUID id, JwtAuthenticationToken authentication) {
     return AccountResponse.from(accounts.get(Callers.from(authentication), new AccountId(id)));
   }
 
   @GetMapping("/{id}/entries")
-  StatementResponse statement(
+  StatementResponse getStatement(
       @PathVariable UUID id,
       @RequestParam(required = false) String cursor,
       @RequestParam(defaultValue = "20") @Min(1) @Max(AccountService.MAX_PAGE_SIZE) int limit,
@@ -82,7 +88,7 @@ class AccountController {
     StatementPage page =
         accounts.statement(Callers.from(authentication), new AccountId(id), beforeSeq, limit);
     return new StatementResponse(
-        page.items().stream().map(StatementResponse.Item::from).toList(),
+        page.items().stream().map(StatementEntryResponse::from).toList(),
         page.nextBeforeSeq() == null ? null : PageCursors.statement(page.nextBeforeSeq()));
   }
 

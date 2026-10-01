@@ -11,19 +11,23 @@ import dev.guillen.ledger.application.transaction.TransactionDetails;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.Money;
 import dev.guillen.ledger.domain.account.AccountId;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/v1")
+@Tag(name = "Money movements", description = "Deposits, withdrawals and transfers")
 class MovementController {
 
   private final MovementService movements;
@@ -35,6 +39,7 @@ class MovementController {
   }
 
   @PostMapping("/deposits")
+  @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> deposit(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody DepositRequest body,
@@ -52,6 +57,7 @@ class MovementController {
   }
 
   @PostMapping("/withdrawals")
+  @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> withdraw(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody WithdrawalRequest body,
@@ -69,6 +75,7 @@ class MovementController {
   }
 
   @PostMapping("/transfers")
+  @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> transfer(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody TransferRequest body,

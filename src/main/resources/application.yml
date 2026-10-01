@@ -43,6 +43,10 @@ server:
   port: ${PORT:8080}
   shutdown: graceful
 
+springdoc:
+  # Every endpoint answers JSON (errors: application/problem+json), so say so in the contract.
+  default-produces-media-type: application/json
+
 management:
   # Operational endpoints live on their own port, meant for the internal network only.
   server:

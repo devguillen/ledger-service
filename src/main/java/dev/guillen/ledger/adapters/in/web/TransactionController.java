@@ -5,9 +5,11 @@ import dev.guillen.ledger.adapters.in.web.dto.TransactionResponse;
 import dev.guillen.ledger.application.Caller;
 import dev.guillen.ledger.application.transaction.TransactionService;
 import dev.guillen.ledger.domain.transaction.TransactionId;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,10 +18,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/v1/transactions")
+@Tag(name = "Transactions", description = "Posted transactions and their reversal")
 class TransactionController {
 
   private final TransactionService transactions;
@@ -31,14 +35,15 @@ class TransactionController {
   }
 
   @GetMapping("/{id}")
-  TransactionResponse get(@PathVariable UUID id, JwtAuthenticationToken authentication) {
+  TransactionResponse getTransaction(@PathVariable UUID id, JwtAuthenticationToken authentication) {
     Caller caller = Callers.from(authentication);
     return TransactionResponse.from(
         transactions.get(caller, new TransactionId(id)), caller.operator());
   }
 
   @PostMapping("/{id}/reversal")
-  ResponseEntity<TransactionResponse> reverse(
+  @ResponseStatus(HttpStatus.CREATED)
+  ResponseEntity<TransactionResponse> reverseTransaction(
       @PathVariable UUID id,
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody ReversalRequest body,

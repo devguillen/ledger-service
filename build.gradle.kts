@@ -52,6 +52,8 @@ tasks.test {
         includeEngines("junit-jupiter", "jqwik", "archunit")
     }
     maxHeapSize = "1g"
+    // OpenApiContractIT rewrites docs/openapi.json when this is "true"; a change must rerun tests.
+    inputs.property("updateOpenApi", providers.environmentVariable("UPDATE_OPENAPI").orElse(""))
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

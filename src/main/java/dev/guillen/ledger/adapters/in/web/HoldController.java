@@ -10,11 +10,13 @@ import dev.guillen.ledger.domain.Money;
 import dev.guillen.ledger.domain.account.AccountId;
 import dev.guillen.ledger.domain.hold.Hold;
 import dev.guillen.ledger.domain.hold.HoldId;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.time.Duration;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,10 +25,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/v1/holds")
+@Tag(
+    name = "Holds",
+    description = "Two-phase reservations: authorize, then capture, void or expire")
 class HoldController {
 
   private static final Duration DEFAULT_TTL = Hold.MAX_TTL;
@@ -40,7 +46,8 @@ class HoldController {
   }
 
   @PostMapping
-  ResponseEntity<HoldResponse> authorize(
+  @ResponseStatus(HttpStatus.CREATED)
+  ResponseEntity<HoldResponse> authorizeHold(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody AuthorizeHoldRequest body,
       JwtAuthenticationToken authentication,
@@ -61,12 +68,12 @@ class HoldController {
   }
 
   @GetMapping("/{id}")
-  HoldResponse get(@PathVariable UUID id) {
+  HoldResponse getHold(@PathVariable UUID id) {
     return HoldResponse.from(holds.get(new HoldId(id)));
   }
 
   @PostMapping("/{id}/capture")
-  ResponseEntity<HoldResponse> capture(
+  ResponseEntity<HoldResponse> captureHold(
       @PathVariable UUID id,
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody CaptureHoldRequest body,
