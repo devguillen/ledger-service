@@ -17,7 +17,7 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   `HoldVoided`, `HoldExpired`) to an `outbox_events` table **in the same transaction** as the
   business change.
 - A relay claims the oldest unpublished rows with
-  `ORDER BY created_at, id LIMIT n FOR UPDATE SKIP LOCKED`, publishes them to the topic
+  `ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED`, publishes them to the topic
   `ledger.events.v1`, and marks the acknowledged ones published in one statement.
   - The producer is idempotent and uses `acks=all`.
   - It hands the whole batch to Kafka without waiting per event (pipelining), then collects
@@ -33,8 +33,13 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   - Every failure records `attempts` and `last_error`, and the next run retries.
   (Revised after code review round 2. The first pipelined version marked only the acknowledged
   prefix, which caused duplicate storms and long blocking during outages.)
+- `seq` is an identity column, so claim order is insertion order. Rows of one aggregate are
+  inserted under that aggregate's row lock, which makes that order the commit order, even when two
+  events share a millisecond (`created_at` cannot break such ties).
 - **Record key** is the aggregate id. **Headers** are `event-id` and `event-type`. **Value** is an
-  envelope: `{eventId, eventType, occurredAt, aggregateType, aggregateId, data}`.
+  envelope: `{eventId, eventType, schemaVersion, occurredAt, aggregateType, aggregateId, data}`.
+  `schemaVersion` is bumped on any breaking change to the envelope or a payload; see
+  [docs/events.md](../events.md).
 - The backlog is exposed as `ledger.outbox.pending`, a gauge counted on scrape through a partial
   index. Published rows are purged after 7 days.
 

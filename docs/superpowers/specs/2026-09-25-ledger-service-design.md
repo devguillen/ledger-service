@@ -242,7 +242,7 @@ Every problem body includes `code` and `traceId`.
   jsonb, created_at, published_at, attempts, last_error)`. Rows are written in the
   same transaction as the business change.
 - **Relay:** a scheduled poller claims batches with
-  `… WHERE published_at IS NULL ORDER BY created_at, id LIMIT n FOR UPDATE SKIP LOCKED`,
+  `… WHERE published_at IS NULL ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED` (`seq` is an identity column; amended in the polish round, as ties on `created_at` were broken randomly),
   so it is safe to run on several instances. It publishes synchronously to topic
   `ledger.events.v1` with key `aggregate_id`, then marks rows published. If a
   publish fails, the relay increments `attempts`, records `last_error`, and stops

@@ -113,7 +113,7 @@ sequenceDiagram
   participant K as Kafka
   UC->>DB: INSERT event (same transaction as the money change)
   loop up to 10 batches per run
-    R->>DB: SELECT unpublished ORDER BY created_at, id LIMIT 100 FOR UPDATE SKIP LOCKED
+    R->>DB: SELECT unpublished ORDER BY seq LIMIT 100 FOR UPDATE SKIP LOCKED
     R->>K: send every event (key = aggregateId, headers event-id/event-type, envelope)
     Note over R,K: stop issuing sends at the first synchronous failure
     K-->>R: acknowledgements, collected against one batch deadline

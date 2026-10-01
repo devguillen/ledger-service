@@ -74,7 +74,7 @@ not receiving events. No money is at risk, because events are durable in Postgre
 2. See which row is stuck and why:
    ```sql
    SELECT id, event_type, attempts, last_error, created_at
-   FROM outbox_events WHERE published_at IS NULL ORDER BY created_at, id LIMIT 20;
+   FROM outbox_events WHERE published_at IS NULL ORDER BY seq LIMIT 20;
    ```
 3. How the relay handles failures:
    - **Broker unreachable:** the first send fails synchronously within `max.block.ms` (5 s) and

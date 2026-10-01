@@ -30,7 +30,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Publishes committed outbox rows to Kafka, oldest first, at least once. Rows are claimed with
+ * Publishes committed outbox rows to Kafka in insertion order, at least once. Rows are claimed with
  * {@code FOR UPDATE SKIP LOCKED}, so several instances can relay concurrently without sending the
  * same row twice in normal operation. A failed send stops the batch so later events of the same
  * aggregate are not published ahead of it; the row is retried on the next run.
@@ -77,9 +77,13 @@ public class OutboxRelay {
       String payload,
       Instant createdAt) {}
 
+  /** Version of the envelope and payload shapes; bumped on any breaking change. */
+  static final int SCHEMA_VERSION = 1;
+
   record EventEnvelope(
       UUID eventId,
       String eventType,
+      int schemaVersion,
       Instant occurredAt,
       String aggregateType,
       UUID aggregateId,
@@ -97,7 +101,7 @@ public class OutboxRelay {
             SELECT id, aggregate_type, aggregate_id, event_type, payload::text AS payload, created_at
             FROM outbox_events
             WHERE published_at IS NULL
-            ORDER BY created_at, id
+            ORDER BY seq
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """)
@@ -187,6 +191,7 @@ public class OutboxRelay {
         new EventEnvelope(
             row.id(),
             row.eventType(),
+            SCHEMA_VERSION,
             row.createdAt(),
             row.aggregateType(),
             row.aggregateId(),

@@ -56,6 +56,7 @@ class OutboxRelayIT extends IntegrationTest {
     assertThat(envelope.get("aggregateType").asString()).isEqualTo("TRANSACTION");
     assertThat(envelope.get("aggregateId").asString()).isEqualTo(transfer.toString());
     assertThat(envelope.get("occurredAt").asString()).isNotBlank();
+    assertThat(envelope.get("schemaVersion").asInt()).isEqualTo(1);
     JsonNode data = envelope.get("data");
     assertThat(data.get("type").asString()).isEqualTo("TRANSFER");
     assertThat(data.get("postings").valueStream().mapToLong(p -> p.get("amount").asLong()).sum())
@@ -132,6 +133,25 @@ class OutboxRelayIT extends IntegrationTest {
   }
 
   @Test
+  void eventsLeaveInCreationOrderEvenWithinTheSameMillisecond() {
+    drain();
+    UUID hold = UUID.randomUUID();
+    Instant sameMillisecond = clock.instant();
+    // Ids deliberately sort the other way round: ordering must not depend on them.
+    UUID authorized =
+        pendingEvent(
+            UUID.fromString("ffffffff-ffff-7fff-bfff-ffffffffffff"), hold, sameMillisecond);
+    UUID captured =
+        pendingEvent(
+            UUID.fromString("00000000-0000-7000-8000-000000000001"), hold, sameMillisecond);
+    var sender = new ScriptedSender();
+
+    relayWith(sender).relayBatch();
+
+    assertThat(sender.sentEventIds).containsExactly(authorized.toString(), captured.toString());
+  }
+
+  @Test
   void aSynchronousSendFailureStopsIssuingFurtherSends() {
     drain();
     UUID x = UUID.randomUUID();
@@ -169,6 +189,7 @@ class OutboxRelayIT extends IntegrationTest {
   private static final class ScriptedSender implements EventSender {
 
     final List<String> sentKeys = new java.util.concurrent.CopyOnWriteArrayList<>();
+    final List<String> sentEventIds = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final java.util.Set<String> failLater = new java.util.HashSet<>();
     private final java.util.Set<String> throwOnSend = new java.util.HashSet<>();
 
@@ -186,6 +207,8 @@ class OutboxRelayIT extends IntegrationTest {
     public java.util.concurrent.CompletableFuture<?> send(
         org.apache.kafka.clients.producer.ProducerRecord<String, String> record) {
       sentKeys.add(record.key());
+      sentEventIds.add(
+          new String(record.headers().lastHeader("event-id").value(), StandardCharsets.UTF_8));
       if (throwOnSend.contains(record.key())) {
         throw new IllegalStateException("metadata unavailable");
       }
@@ -209,15 +232,17 @@ class OutboxRelayIT extends IntegrationTest {
    * An unpublished event for {@code aggregateId}; {@code order} fixes its position in the queue.
    */
   private UUID pendingEvent(UUID aggregateId, int order) {
-    UUID id = UUID.randomUUID();
+    return pendingEvent(UUID.randomUUID(), aggregateId, clock.instant().plusMillis(order));
+  }
+
+  private UUID pendingEvent(UUID id, UUID aggregateId, Instant createdAt) {
     jdbc.sql(
             "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, created_at) "
                 + "VALUES (?, 'TEST', ?, 'TestEvent', '{}'::jsonb, ?)")
         .params(
             id,
             aggregateId,
-            java.time.OffsetDateTime.ofInstant(
-                clock.instant().plusMillis(order), java.time.ZoneOffset.UTC))
+            java.time.OffsetDateTime.ofInstant(createdAt, java.time.ZoneOffset.UTC))
         .update();
     return id;
   }
