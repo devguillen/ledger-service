@@ -26,7 +26,8 @@ ArchUnit · k6 · GitHub Actions.
 | History rewritten | Append-only tables (triggers block `UPDATE`/`DELETE`/`TRUNCATE`); corrections are reversals | `DatabaseGuardsIT` |
 | Events lost, phantom or out of order | Transactional outbox + single-publisher relay to Kafka, at least once, ordered per aggregate ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consumes the real topic |
 | Silent drift | Reconciliation job re-derives all invariants and exports a gauge that alerts | `ReconciliationIT` corrupts a balance and expects the alarm |
-| "Who moved this money?" | Every transaction records who initiated it and every hold who authorized and closed it; the domain cannot build one without an author ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT`; `MigrationUpgradeIT` upgrades a populated database |
+| "Who moved this money?" | Every transaction records who initiated it and every hold who authorized and closed it; the domain cannot build one without an author ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT` |
+| A deploy breaks replicas still on the previous version | Migrations only expand: defaults and a compatibility trigger for the previous version, indexes built `CONCURRENTLY`, constraints added `NOT VALID` and validated later ([runbook](docs/runbook.md#releases-with-migrations)) | `MigrationUpgradeIT` upgrades a populated database, then keeps writing the old way |
 | Overload turns into a pile-up | Lock and statement timeouts answer `503 TEMPORARILY_UNAVAILABLE` fast; a retry with the same `Idempotency-Key` is safe | `BackPressureApiIT` |
 | The API drifts unnoticed | The OpenAPI contract is versioned in [docs/openapi.json](docs/openapi.json); any change is a reviewable diff | `OpenApiContractIT` |
 
@@ -106,7 +107,7 @@ Every change is also published to Kafka: see [docs/events.md](docs/events.md).
 | Integration (Testcontainers) | Every endpoint over real HTTP with real RS256 JWTs, PostgreSQL and Kafka |
 | Concurrency | 32-thread double spends, idempotency races, transfer storms, hold races |
 | Database guards | Append-only triggers, balance trigger, CHECKs, single reversal |
-| Migrations | Upgrade of a database populated by an older schema version |
+| Migrations | Upgrade of a database populated by the previous release, which then keeps writing |
 | API contract | The served OpenAPI document must match [docs/openapi.json](docs/openapi.json) |
 | Load (k6) | [docs/load-test.md](docs/load-test.md) |
 

@@ -34,7 +34,14 @@ code path forgets to fill is worse than no field at all, because it looks trustw
 - **API.** Operators see `initiatedBy` on transactions, and `authorizedBy` / `closedBy` on holds
   (an operator-only resource). Customers never see `initiatedBy`. It would reveal which operator
   acted on their account, and the identity of whoever sent them money.
-- **Old rows** (written before migration `V4__audit_trail.sql`) carry `unknown`.
+- **Old rows** carry `unknown`: those written before migration `V5__audit_trail.sql`, and those
+  written by a replica of the previous version while a rolling deploy is in progress. `unknown` is
+  reserved like `system`, so no caller can claim it.
+- **Rollout.** The migration is the expand step of an expand/contract pair. The new columns keep
+  a default of `unknown`, and a trigger fills `closed_by` for holds that the previous version
+  closes, so replicas of both versions can write during the deploy. The next release removes the
+  defaults and the trigger (see the [runbook](../runbook.md#pending-contract-steps)); from then on
+  the database itself refuses a row without an author.
 
 Account opening needs nothing new: customers can only open accounts for themselves, so
 `accounts.owner_id` already records who opened each one.

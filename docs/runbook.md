@@ -69,6 +69,11 @@ critical.** Money state disagrees with the journal.
 **Alert:** `LedgerOutboxBacklog` (`ledger_outbox_pending > 1000` for 5 minutes). Consumers are
 not receiving events. No money is at risk, because events are durable in Postgres.
 
+**Alert:** `LedgerOutboxRelayStalled` (no replica has run the relay for a minute). The backlog
+gauge is what the relay saw on its last run, so with no relay running it says nothing. Check that
+`LEDGER_JOBS_ENABLED` is not `false` on every replica, and look for errors from `OutboxScheduler`
+in the logs. A replica that never ran the relay reports the backlog as `NaN`, not zero.
+
 1. Is Kafka reachable? Look for `Publishing outbox event ... failed; will retry` in the logs and
    check the broker's health.
 2. See which row is stuck and why:
@@ -179,3 +184,48 @@ Every transaction records who initiated it, and every hold records who authorize
 - Replicas can roll one at a time. All jobs are safe with several replicas: the relay takes an
   advisory lock, the sweeper uses `SKIP LOCKED`, and the others are read-only or idempotent.
 - Shutdown is graceful (up to 20 s) so in-flight requests finish. Readiness turns DOWN first.
+
+### Releases with migrations
+
+The first new replica migrates the schema while replicas of the previous version still serve
+traffic, so every migration must work for both versions (`MigrationUpgradeIT` tests this).
+
+- **Expand now, contract one release later.** A release only adds: nullable columns or columns
+  with a default, new indexes, constraints. What the previous version still needs (defaults,
+  compatibility triggers, old indexes) is removed by the *next* release, when no replica of the
+  previous version is left.
+- **No long locks.**
+  - Indexes are built with `CREATE INDEX CONCURRENTLY`, each in its own migration file. Flyway
+    runs such a file outside a transaction.
+  - A constraint is added as `NOT VALID` and validated in a later migration.
+  - A backfill runs in a migration of its own, never in the transaction of an `ALTER TABLE`.
+  - Nothing rewrites a large table: no identity column, and no column with a volatile default.
+- **Timeouts.** Flyway uses its own connection (`spring.flyway.*`), not the pool. It has no
+  statement timeout, and a lock timeout of 5 s (`FLYWAY_LOCK_TIMEOUT`). DDL that cannot get its
+  lock fails and the replica restarts, instead of every request queueing behind the lock request.
+  `FLYWAY_USER` / `FLYWAY_PASSWORD` can name a role that owns the schema while the application
+  role only reads and writes rows.
+- **If an index migration fails** (lock timeout, or the replica dies mid-build), startup stops with
+  "Detected failed migration", because a file that runs outside a transaction cannot roll back.
+  Each of these files starts with `DROP INDEX CONCURRENTLY IF EXISTS`, so it is safe to run again:
+  delete the failed row and restart.
+  ```sql
+  DELETE FROM flyway_schema_history WHERE success = false;
+  ```
+- **Watch during the rollout:** 5xx rate on the old replicas, `pg_stat_activity` for sessions
+  waiting on a lock, and `pg_stat_progress_create_index` for the index builds.
+
+### Pending contract steps
+
+To ship in the release *after* the one that introduced V3–V8, as new migrations:
+
+```sql
+-- no replica of the previous version writes without naming the author any more
+ALTER TABLE ledger_transactions ALTER COLUMN initiated_by DROP DEFAULT;
+ALTER TABLE holds ALTER COLUMN authorized_by DROP DEFAULT;
+DROP TRIGGER holds_closed_by_previous_version ON holds;
+DROP FUNCTION holds_closed_by_previous_version();
+-- each in its own file: indexes only the previous version used
+DROP INDEX CONCURRENTLY outbox_unpublished_idx;
+DROP INDEX CONCURRENTLY accounts_owner_idx;
+```

@@ -81,7 +81,8 @@ JaCoCo, and k6.
   and `createdAt`.
 - Ids strictly increase within a process: a counter in the UUIDv7 `rand_a` field
   orders ids of the same millisecond, so listings keyed by id follow creation
-  order (amended in the polish round).
+  order: exactly within a replica, and across replicas as far as their clocks
+  agree (amended in the polish round).
 - Every account id a client supplies (deposit target, withdrawal source, transfer
   source/destination, hold source/destination) must be a `CUSTOMER` account,
   otherwise `422 INVALID_ACCOUNT_TYPE`. Only the service itself touches system
@@ -267,7 +268,7 @@ Every problem body includes `code` and `traceId`.
   jsonb, created_at, published_at, attempts, last_error)`. Rows are written in the
   same transaction as the business change.
 - **Relay:** a scheduled poller claims batches with
-  `… WHERE published_at IS NULL ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED` (`seq` is an identity column; amended in the polish round, as ties on `created_at` were broken randomly),
+  `… WHERE published_at IS NULL ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED` (`seq` comes from a sequence; amended in the polish round, as ties on `created_at` were broken randomly),
   after taking a transaction-scoped advisory lock, so only one instance publishes
   at a time and per-aggregate order holds with several replicas (amended after
   code review round 3). It sends the batch to topic

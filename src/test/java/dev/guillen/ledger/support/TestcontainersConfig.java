@@ -37,15 +37,22 @@ public final class TestcontainersConfig {
     return KAFKA.getBootstrapServers();
   }
 
-  /**
-   * A new, empty database in the shared container, for tests that run the migrations themselves.
-   */
-  public static DataSource freshDatabase() {
+  /** A database of its own in the shared container, for tests that run the migrations. */
+  public record ScratchDatabase(String name, DataSource dataSource) {
+
+    public void drop() {
+      JdbcClient.create(TestcontainersConfig.dataSource(POSTGRES.getDatabaseName()))
+          .sql("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)")
+          .update();
+    }
+  }
+
+  public static ScratchDatabase freshDatabase() {
     String name = "scratch_" + UUID.randomUUID().toString().replace("-", "");
     JdbcClient.create(dataSource(POSTGRES.getDatabaseName()))
         .sql("CREATE DATABASE " + name)
         .update();
-    return dataSource(name);
+    return new ScratchDatabase(name, dataSource(name));
   }
 
   private static DataSource dataSource(String database) {

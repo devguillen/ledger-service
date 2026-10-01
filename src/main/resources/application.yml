@@ -17,6 +17,17 @@ spring:
       connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
       data-source-properties:
         options: "-c lock_timeout=${DB_LOCK_TIMEOUT:3s} -c statement_timeout=${DB_STATEMENT_TIMEOUT:30s}"
+  flyway:
+    # Migrations run on a connection of their own (optionally as a DDL role), outside the
+    # request-path timeouts above: no statement timeout, because building an index on a large
+    # table takes minutes, and a short lock timeout, so DDL stuck behind a long transaction fails
+    # instead of making every request queue behind its lock request.
+    user: ${FLYWAY_USER:${spring.datasource.username}}
+    password: ${FLYWAY_PASSWORD:${spring.datasource.password}}
+    init-sqls: "SET lock_timeout = '${FLYWAY_LOCK_TIMEOUT:5s}'"
+    postgresql:
+      # A transaction-scoped migration lock would make CREATE INDEX CONCURRENTLY wait for itself.
+      transactional-lock: false
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:

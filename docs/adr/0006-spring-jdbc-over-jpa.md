@@ -32,5 +32,6 @@ persistence adapter. Flyway owns the schema through forward-only migrations in
 - Database guards (triggers, CHECKs, a deferred constraint trigger, a unique partial index) are
   first-class and tested directly in `DatabaseGuardsIT`.
 - Migrations are tested on data, not only on an empty database: `MigrationUpgradeIT` migrates a
-  database to an older version, fills it the way that version did, then runs the rest.
+  database to the previous release, fills it the way that release did, runs the rest, and then
+  keeps writing the old way, as replicas of the previous version do during a rolling deploy.
 - Adding an entity costs a small mapper. That is acceptable at this domain size.

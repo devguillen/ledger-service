@@ -27,7 +27,8 @@ ArchUnit · k6 · GitHub Actions.
 | Histórico reescrito | Tabelas que só aceitam inserção (triggers bloqueiam `UPDATE`/`DELETE`/`TRUNCATE`); correções viram estornos | `DatabaseGuardsIT` |
 | Evento perdido, fantasma ou fora de ordem | Outbox transacional + relay com um único publicador para o Kafka, entrega at-least-once, em ordem por agregado ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consome o tópico real |
 | Divergência silenciosa | Job de reconciliação recalcula as invariantes e exporta uma métrica que dispara alerta | `ReconciliationIT` corrompe um saldo e espera o alarme |
-| "Quem moveu esse dinheiro?" | Toda transação registra quem a iniciou, e toda reserva quem a autorizou e quem a encerrou; o domínio não cria nenhuma sem autor ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT`; `MigrationUpgradeIT` atualiza um banco já populado |
+| "Quem moveu esse dinheiro?" | Toda transação registra quem a iniciou, e toda reserva quem a autorizou e quem a encerrou; o domínio não cria nenhuma sem autor ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT` |
+| Um deploy quebra as réplicas que ainda estão na versão anterior | As migrações só expandem: defaults e um trigger de compatibilidade para a versão anterior, índices criados com `CONCURRENTLY`, constraints adicionadas como `NOT VALID` e validadas depois ([runbook](docs/runbook.md#releases-with-migrations)) | `MigrationUpgradeIT` atualiza um banco populado e continua escrevendo do jeito antigo |
 | Sobrecarga vira engarrafamento | Timeouts de lock e de statement respondem rápido com `503 TEMPORARILY_UNAVAILABLE`; repetir com a mesma `Idempotency-Key` é seguro | `BackPressureApiIT` |
 | A API muda sem ninguém perceber | O contrato OpenAPI é versionado em [docs/openapi.json](docs/openapi.json); qualquer mudança vira um diff revisável | `OpenApiContractIT` |
 
@@ -110,7 +111,7 @@ Exemplo de erro (os campos e textos da API são em inglês):
 | Integração (Testcontainers) | Cada endpoint via HTTP real, com JWT RS256 real, PostgreSQL e Kafka |
 | Concorrência | Gasto duplo com 32 threads, corridas de idempotência, tempestade de transferências, corridas de reserva |
 | Proteções do banco | Triggers de append-only, trigger de balanceamento, CHECKs, estorno único |
-| Migrações | Atualização de um banco populado por uma versão anterior do schema |
+| Migrações | Atualização de um banco populado pela release anterior, que depois continua escrevendo |
 | Contrato da API | O documento OpenAPI servido precisa bater com [docs/openapi.json](docs/openapi.json) |
 | Carga (k6) | [docs/load-test.md](docs/load-test.md) |
 

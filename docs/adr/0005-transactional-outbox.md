@@ -40,7 +40,7 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   - Every failure records `attempts` and `last_error`, and the next run retries.
   (Revised after code review round 2. The first pipelined version marked only the acknowledged
   prefix, which caused duplicate storms and long blocking during outages.)
-- `seq` is an identity column, so claim order is insertion order. Rows of one aggregate are
+- `seq` comes from a sequence, so claim order is insertion order. Rows of one aggregate are
   inserted under that aggregate's row lock, which makes that order the commit order, even when two
   events share a millisecond (`created_at` cannot break such ties).
 - **Record key** is the aggregate id. **Headers** are `event-id` and `event-type`. **Value** is an
