@@ -3,6 +3,8 @@ package dev.guillen.ledger.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.guillen.ledger.application.hold.HoldService;
+import dev.guillen.ledger.application.port.AccountRepository;
+import dev.guillen.ledger.domain.account.AccountId;
 import dev.guillen.ledger.support.Api;
 import dev.guillen.ledger.support.IntegrationTest;
 import dev.guillen.ledger.support.MutableClock;
@@ -25,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class HoldsApiIT extends IntegrationTest {
 
   @Autowired HoldService holdService;
+  @Autowired AccountRepository accounts;
   @Autowired MutableClock clock;
   @Autowired JdbcClient jdbc;
   @Autowired MeterRegistry meters;
@@ -61,16 +64,15 @@ class HoldsApiIT extends IntegrationTest {
     UUID to = api().openAccount(merchant, "BRL").id();
     var merchantBusy = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    // Another transaction is moving money on the merchant account (writers lock NO KEY UPDATE).
+    // Another transaction is moving money on the merchant account. It locks the row the way every
+    // writer does, through the repository, so this test fails if that lock ever becomes FOR UPDATE:
+    // the hold's foreign key to the merchant would then have to wait for it.
     CompletableFuture<Void> writer =
         CompletableFuture.runAsync(
             () ->
                 transactions.executeWithoutResult(
                     status -> {
-                      jdbc.sql("SELECT id FROM accounts WHERE id = ? FOR NO KEY UPDATE")
-                          .param(to)
-                          .query(UUID.class)
-                          .single();
+                      accounts.lockAll(List.of(new AccountId(to)));
                       merchantBusy.countDown();
                       awaitQuietly(release);
                     }));

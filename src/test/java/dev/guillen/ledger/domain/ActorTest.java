@@ -15,6 +15,14 @@ class ActorTest {
   }
 
   @Test
+  void theServicesOwnActorsAreReserved() {
+    assertThat(Actor.isReserved("system")).isTrue();
+    assertThat(Actor.isReserved("unknown")).isTrue();
+    assertThat(Actor.isReserved("operator-7")).isFalse();
+    assertThat(Actor.isReserved(null)).isFalse();
+  }
+
+  @Test
   void anActorNeedsAUsableSubject() {
     assertThatNullPointerException().isThrownBy(() -> new Actor(null));
     assertThatIllegalArgumentException().isThrownBy(() -> new Actor(" "));

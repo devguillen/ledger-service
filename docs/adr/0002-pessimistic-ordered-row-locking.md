@@ -54,8 +54,9 @@ Several layers enforce the invariants:
 - Correctness is simple to argue and is tested. `ConcurrencyIT` runs 32 threads against the real
   API: double spends, opposing transfers, and racing captures, voids and sweeps. Removing the
   `ORDER BY` makes the deadlock test fail with Postgres "deadlock detected". Removing the
-  `FOR NO KEY UPDATE` makes the lock test fail. Both checks were re-run after the switch from
-  `FOR UPDATE`.
+  `FOR NO KEY UPDATE` makes the lock test fail, and changing it back to `FOR UPDATE` makes
+  `HoldsApiIT.authorizingNeverWaitsForWritersOfTheMerchantAccount` fail, because the hold's
+  foreign-key check then has to wait for the writer. All three checks were run as mutations.
 - **Hot accounts serialize.** Every deposit and withdrawal touches the currency's settlement
   account, so their throughput is bounded by one row lock (see `docs/load-test.md`). The known
   scale-out path is to split each settlement account into N sub-accounts, pick one per request
