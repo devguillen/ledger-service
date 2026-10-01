@@ -61,6 +61,8 @@ tasks.test {
     maxHeapSize = "1g"
     // OpenApiContractIT rewrites docs/openapi.json when this is "true"; a change must rerun tests.
     inputs.property("updateOpenApi", providers.environmentVariable("UPDATE_OPENAPI").orElse(""))
+    // The contract itself is compared by that test, so an edit to it must rerun tests too.
+    inputs.file("docs/openapi.json").withPathSensitivity(PathSensitivity.RELATIVE)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

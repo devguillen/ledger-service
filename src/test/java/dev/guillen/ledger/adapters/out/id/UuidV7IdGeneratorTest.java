@@ -6,8 +6,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +53,34 @@ class UuidV7IdGeneratorTest {
     UUID after = generator.next();
 
     assertThat(after.toString()).isGreaterThan(before.toString());
+  }
+
+  @Test
+  void concurrentCallersEachSeeTheirOwnIdsIncreaseAndNoIdTwice() throws Exception {
+    var generator = new UuidV7IdGenerator(Clock.fixed(AT, ZoneOffset.UTC));
+    int callers = 8;
+    int idsPerCaller = 5_000;
+    Set<String> all = new HashSet<>();
+
+    try (var pool = Executors.newFixedThreadPool(callers)) {
+      List<Future<List<String>>> runs = new ArrayList<>();
+      for (int i = 0; i < callers; i++) {
+        runs.add(
+            pool.submit(
+                () ->
+                    Stream.generate(generator::next)
+                        .limit(idsPerCaller)
+                        .map(UUID::toString)
+                        .toList()));
+      }
+      for (Future<List<String>> run : runs) {
+        List<String> ids = run.get(30, TimeUnit.SECONDS);
+        assertThat(ids).isSorted();
+        all.addAll(ids);
+      }
+    }
+
+    assertThat(all).hasSize(callers * idsPerCaller);
   }
 
   private static final class SettableClock extends Clock {

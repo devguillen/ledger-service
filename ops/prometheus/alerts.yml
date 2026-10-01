@@ -12,12 +12,25 @@ groups:
           runbook: docs/runbook.md#reconciliation-mismatch
 
       - alert: LedgerOutboxBacklog
-        expr: ledger_outbox_pending > 1000
+        expr: max(ledger_outbox_pending) > 1000
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: Events are not reaching Kafka
+          runbook: docs/runbook.md#outbox-backlog
+
+      # The backlog gauge is only as fresh as the relay's last run. If no replica has run the
+      # relay for a minute, the backlog is unknown, whatever the gauge still says.
+      - alert: LedgerOutboxRelayStalled
+        expr: >
+          time() - max(ledger_outbox_observed_timestamp_seconds) > 60
+          or absent(ledger_outbox_observed_timestamp_seconds)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: No replica is running the outbox relay
           runbook: docs/runbook.md#outbox-backlog
 
       - alert: LedgerHighErrorRate

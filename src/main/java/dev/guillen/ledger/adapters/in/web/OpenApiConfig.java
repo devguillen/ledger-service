@@ -3,6 +3,7 @@ package dev.guillen.ledger.adapters.in.web;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
+import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
@@ -10,6 +11,7 @@ import static org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.Content;
@@ -30,6 +32,7 @@ import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 
@@ -45,7 +48,7 @@ class OpenApiConfig {
   private static final String BEARER = "bearer-jwt";
   private static final String PROBLEM = "Problem";
 
-  /** The problem statuses each operation can answer with, besides 401, 403 and 503. */
+  /** The problem statuses each operation can answer with, besides 401, 403, 500 and 503. */
   private static final Map<String, List<HttpStatus>> ERRORS =
       Map.ofEntries(
           Map.entry("openAccount", List.of(BAD_REQUEST, UNPROCESSABLE_CONTENT)),
@@ -66,7 +69,17 @@ class OpenApiConfig {
           Map.entry("voidHold", List.of(BAD_REQUEST, NOT_FOUND, CONFLICT, UNPROCESSABLE_CONTENT)));
 
   private static final List<HttpStatus> EVERY_OPERATION =
-      List.of(UNAUTHORIZED, FORBIDDEN, SERVICE_UNAVAILABLE);
+      List.of(UNAUTHORIZED, FORBIDDEN, INTERNAL_SERVER_ERROR, SERVICE_UNAVAILABLE);
+
+  /** What a 409 means depends on the resource whose state is in the way. */
+  private static final Map<String, String> CONFLICT_MEANING =
+      Map.of(
+          "reverseTransaction",
+          "The transaction has already been reversed (TRANSACTION_ALREADY_REVERSED)",
+          "captureHold",
+          "The hold is no longer active (HOLD_NOT_ACTIVE, HOLD_EXPIRED)",
+          "voidHold",
+          "The hold is no longer active (HOLD_NOT_ACTIVE, HOLD_EXPIRED)");
 
   private static final Map<HttpStatus, String> MEANING =
       Map.of(
@@ -78,12 +91,11 @@ class OpenApiConfig {
           "The token lacks the scope this operation needs (ACCESS_DENIED)",
           NOT_FOUND,
           "The resource does not exist, or belongs to someone else",
-          CONFLICT,
-          "The current state does not allow it (HOLD_NOT_ACTIVE, HOLD_EXPIRED,"
-              + " TRANSACTION_ALREADY_REVERSED)",
           UNPROCESSABLE_CONTENT,
           "A business rule declined the request, for example INSUFFICIENT_FUNDS or"
               + " IDEMPOTENCY_KEY_REUSED",
+          INTERNAL_SERVER_ERROR,
+          "Unexpected failure (INTERNAL_ERROR); the details are in the logs, under the traceId",
           SERVICE_UNAVAILABLE,
           "Briefly overloaded (TEMPORARILY_UNAVAILABLE); retry with the same Idempotency-Key");
 
@@ -145,34 +157,68 @@ class OpenApiConfig {
     };
   }
 
-  /** Documents the problem responses; a new endpoint must be added to {@link #ERRORS}. */
+  /**
+   * Documents the problem responses and the response headers; a new endpoint must be added to
+   * {@link #ERRORS}.
+   */
   @Bean
-  OperationCustomizer problemResponses() {
+  OperationCustomizer documentedResponses() {
     return (operation, handler) -> {
-      List<HttpStatus> specific = ERRORS.get(operation.getOperationId());
+      String id = operation.getOperationId();
+      List<HttpStatus> specific = ERRORS.get(id);
       if (specific == null) {
-        throw new IllegalStateException(
-            "Document the error responses of operation " + operation.getOperationId());
+        throw new IllegalStateException("Document the error responses of operation " + id);
       }
       Stream.concat(specific.stream(), EVERY_OPERATION.stream())
           .forEach(
               status ->
                   operation
                       .getResponses()
-                      .addApiResponse(
-                          String.valueOf(status.value()),
-                          new ApiResponse()
-                              .description(MEANING.get(status))
-                              .content(
-                                  new Content()
-                                      .addMediaType(
-                                          "application/problem+json",
-                                          new MediaType()
-                                              .schema(
-                                                  new Schema<>()
-                                                      .$ref("#/components/schemas/" + PROBLEM))))));
+                      .addApiResponse(String.valueOf(status.value()), problem(id, status)));
+      if (handler.hasMethodAnnotation(PostMapping.class)) {
+        operation.getResponses().forEach(OpenApiConfig::describeSuccessHeaders);
+      }
       return operation;
     };
+  }
+
+  private static ApiResponse problem(String operationId, HttpStatus status) {
+    ApiResponse response =
+        new ApiResponse()
+            .description(
+                status == CONFLICT ? CONFLICT_MEANING.get(operationId) : MEANING.get(status))
+            .content(
+                new Content()
+                    .addMediaType(
+                        "application/problem+json",
+                        new MediaType()
+                            .schema(new Schema<>().$ref("#/components/schemas/" + PROBLEM))));
+    if (status == SERVICE_UNAVAILABLE) {
+      response.addHeaderObject(
+          HttpHeaders.RETRY_AFTER, header("Seconds to wait before retrying", new IntegerSchema()));
+    }
+    return response;
+  }
+
+  private static void describeSuccessHeaders(String status, ApiResponse response) {
+    if (!status.startsWith("2")) {
+      return;
+    }
+    response.addHeaderObject(
+        Idempotency.REPLAYED_HEADER,
+        header(
+            "`true` when this is the stored result of an earlier request with the same"
+                + " Idempotency-Key; absent otherwise",
+            new StringSchema()));
+    if (status.equals("201")) {
+      response.addHeaderObject(
+          HttpHeaders.LOCATION,
+          header("Where to read the created resource", new StringSchema().format("uri-reference")));
+    }
+  }
+
+  private static Header header(String description, Schema<?> schema) {
+    return new Header().description(description).schema(schema);
   }
 
   private static Schema<?> problemSchema() {

@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 /**
  * Version 7 UUIDs that strictly increase within this process, so listings keyed by id return
  * records in creation order. Inside one millisecond a counter in {@code rand_a} orders the ids (RFC
- * 9562, section 6.2, method 1); across replicas they are ordered to the millisecond.
+ * 9562, section 6.2, method 1). Across replicas the order is only as exact as their clocks agree.
  */
 @Component
 public class UuidV7IdGenerator implements IdGenerator {

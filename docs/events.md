@@ -35,7 +35,8 @@ Every record value is a JSON envelope:
 }
 ```
 
-- `occurredAt` is when the change committed (UTC, ISO-8601).
+- `occurredAt` is the time of the change as the service recorded it inside the transaction (UTC,
+  ISO-8601). It is slightly earlier than the commit itself.
 - Money is in integer **minor units** (cents): `1050` in BRL is R$ 10.50. Posting amounts are
   signed: credits are positive, debits negative, and the postings of a transaction sum to zero
   ([ADR-0004](adr/0004-signed-double-entry-minor-units.md)).
@@ -74,7 +75,7 @@ reversals.
 | `postings` | array | `[{ "accountId": uuid, "amount": long }]`, signed minor units summing to zero |
 | `reversesTransactionId` | uuid or null | set only on a `REVERSAL` |
 | `description` | string or null | free text from the client, at most 500 characters |
-| `initiatedBy` | string | who asked for it; `unknown` for transactions older than the audit trail |
+| `initiatedBy` | string | who asked for it. Events written before the audit trail existed do not have this field |
 | `occurredAt` | timestamp | |
 
 ### `HoldAuthorized` (aggregate `HOLD`)
