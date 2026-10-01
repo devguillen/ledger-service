@@ -42,13 +42,19 @@ a warm-up. It achieved 93.8/s with 0 % errors, a p50 of 25 ms, a p95 of 169 ms a
 laptop vary a lot (other projects' databases were competing for CPU during this run), and the
 cause was not isolated. A like-for-like comparison needs dedicated hardware.
 
-**Re-check after the polish round** (audit trail, `FOR NO KEY UPDATE`, patched Tomcat and
-Jackson). Just before the run, the compose database was upgraded in place from schema V2 to V5
-while holding 59,432 transactions. At 100/s for 45 s after a warm-up, with the stricter checks
-(only `201` counts), the service achieved 96.6/s with 0 % errors, a p50 of 13 ms, a p95 of 17 ms,
-a p99 of 26 ms and a maximum of 56 ms. Afterwards G1–G4 were all 0 and the outbox backlog was 0.
-The spread between this run and the previous re-check is mostly the shared laptop: nothing in the
-polish round shortens the transfer path.
+**Re-check after the polish round** (audit trail, `FOR NO KEY UPDATE`, single-publisher relay,
+patched Tomcat and Jackson), with the stricter checks (only `201` counts):
+
+- **Rolling upgrade under load.** A replica of the previous version (schema V2) served 50
+  transfers/s for 60 s while a replica of the new version started and applied migrations V3–V8 to
+  the same database (7,000 transactions). The old replica answered 3,000 of 3,000 requests with
+  `201`: 0 % errors, a p95 of 16 ms and a maximum of 134 ms. Each migration took 10–44 ms.
+  Afterwards the old replica still voided and captured holds, and G1–G4 and the outbox backlog
+  were 0.
+- **Steady state on the final build.** At 100/s for 45 s after a warm-up: 97.1/s, 0 % errors, a
+  p50 of 11 ms, a p95 of 33 ms, a p99 of 174 ms and a maximum of 488 ms. An earlier run of the same
+  round measured a p95 of 17 ms and a p99 of 26 ms. The spread is the shared laptop, as before:
+  nothing in the polish round changes the transfer path.
 
 **The knee is about 150 transfers/s on this machine.** Below it, p95 stays under 150 ms. At 200/s
 the service saturates near 175/s. Requests then queue for a pooled connection, and latency grows

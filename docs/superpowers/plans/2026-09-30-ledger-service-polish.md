@@ -1,5 +1,7 @@
 # Ledger Service: Polish Round Implementation Plan
 
+> **Status:** completed, including review round 3 and its fixes (migrations reworked as expand-only V3–V8, single-publisher relay); see the git history.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this
 > plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -42,91 +44,91 @@ lands).
 
 **Files:** `ArchitectureTest`, `ReconciliationService`, `LedgerJobs`
 
-- [ ] **RED:** remove `org.slf4j..` from the application rule, and add the rule "only `Ledger`
+- [x] **RED:** remove `org.slf4j..` from the application rule, and add the rule "only `Ledger`
   calls `Account.applyPosting`". Run `ArchitectureTest`. It fails on `ReconciliationService`.
-- [ ] **GREEN:** `ReconciliationService` returns the report without logging. `LedgerJobs` logs
+- [x] **GREEN:** `ReconciliationService` returns the report without logging. `LedgerJobs` logs
   every mismatch at ERROR.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 2: Neutral business error messages
 
 **Files:** `LedgerTransaction`, `Hold`, `Ledger`, `MovementsApiIT`
 
-- [ ] **RED:** a transfer into another customer's USD account must not echo `USD` or that
+- [x] **RED:** a transfer into another customer's USD account must not echo `USD` or that
   account's id in `detail`.
-- [ ] **GREEN:** the currency-mismatch messages name only the request currency.
-- [ ] Commit.
+- [x] **GREEN:** the currency-mismatch messages name only the request currency.
+- [x] Commit.
 
 ### Task 3: Unknown routes answer 404 to authorized callers
 
 **Files:** `SecurityConfig`, `InputValidationApiIT`
 
-- [ ] **RED:** an authenticated `GET /nothing-here` expects `404 NOT_FOUND`. An anonymous one still
+- [x] **RED:** an authenticated `GET /nothing-here` expects `404 NOT_FOUND`. An anonymous one still
   gets 401.
-- [ ] **GREEN:** `anyRequest().hasAnyAuthority(WALLET, OPERATOR)` replaces `denyAll()`.
-- [ ] Commit.
+- [x] **GREEN:** `anyRequest().hasAnyAuthority(WALLET, OPERATOR)` replaces `denyAll()`.
+- [x] Commit.
 
 ### Task 4: Free text validated at the edge; replays equal originals
 
 **Files:** `dto/FreeText`, DTOs, `LedgerTransaction`, `InputValidationApiIT`, `MovementsApiIT`,
 `AccountsApiIT`, `HoldsApiIT`
 
-- [ ] **RED:**
+- [x] **RED:**
   - an unpaired surrogate (`\ud800`) in `description` must give 400;
   - control characters must give a field error on `description`;
   - the replay body must equal the fresh body for a transfer, an account and a hold capture.
-- [ ] **GREEN:**
+- [x] **GREEN:**
   - `@Pattern(FreeText.PATTERN)` on `description` and `reason`;
   - the domain also rejects unpaired surrogates.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 5: JWT validation owned by the service (audience by default)
 
 **Files:** `JwtValidation` (production validators), `SecurityConfig` (explicit `JwtDecoder`),
 `TestSecurityConfig`, `TestJwts`, `SecurityApiIT`, `application.yml`, `docker-compose.yml`
 
-- [ ] **RED:** a token for another audience must give 401. The test decoder must use the production
+- [x] **RED:** a token for another audience must give 401. The test decoder must use the production
   validator factory.
-- [ ] **GREEN:**
+- [x] **GREEN:**
   - `JwtValidation.validator(issuer, audiences)` covers timestamps, issuer, audience and subject;
   - the production decoder is built from the standard `spring.security.oauth2.resourceserver.jwt.*`
     properties;
   - `audiences` defaults to `ledger-service`.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 6: Lock precision (`FOR NO KEY UPDATE`); authorize without locking the destination
 
 **Files:** `JdbcAccountRepository`, `HoldService`, `HoldsApiIT`, ADR-0002
 
-- [ ] **RED:** while another transaction holds `FOR NO KEY UPDATE` on the merchant account, an
+- [x] **RED:** while another transaction holds `FOR NO KEY UPDATE` on the merchant account, an
   authorization must succeed (it currently waits for the lock timeout and returns 503).
-- [ ] **GREEN:**
+- [x] **GREEN:**
   - `lockAll` switches to `FOR NO KEY UPDATE`;
   - `authorize` locks only the source account and reads the destination (immutable fields);
   - the FK `KEY SHARE` does not conflict with `NO KEY UPDATE`.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 7: Deterministic outbox order and a versioned envelope
 
 **Files:** `V4__outbox_sequence.sql`, `OutboxRelay`, `OutboxRelayIT`, ADR-0005
 
-- [ ] **RED:**
+- [x] **RED:**
   - two events of one aggregate with the same `created_at`, whose ids sort in reverse, must be sent
     in insertion order;
   - the envelope must carry `schemaVersion: 1`.
-- [ ] **GREEN:**
+- [x] **GREEN:**
   - add an identity column `seq` and claim `ORDER BY seq`;
   - add `schemaVersion` to the envelope.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 8: Outbox backlog gauge independent of the pool
 
 **Files:** `OutboxBacklog`, `OutboxRelay`, `OperationalEndpointsIT`
 
-- [ ] **RED:** with every pooled connection checked out, `/actuator/prometheus` must answer within
+- [x] **RED:** with every pooled connection checked out, `/actuator/prometheus` must answer within
   2 s and include `ledger_outbox_pending`.
-- [ ] **GREEN:** the gauge reads a counter that the relay refreshes after each run.
-- [ ] Commit.
+- [x] **GREEN:** the gauge reads a counter that the relay refreshes after each run.
+- [x] Commit.
 
 ### Task 9: Audit trail
 
@@ -139,40 +141,40 @@ lands).
 - the responses: `initiatedBy` for operators only
 - ADR-0007
 
-- [ ] **RED:**
+- [x] **RED:**
   - a deposit records the operator;
   - a transfer records the customer;
   - a reversal records the operator;
   - capture and void record the closer; expiry records `system`;
   - events carry the actor;
   - a customer never sees `initiatedBy`.
-- [ ] **GREEN:** implement the above. Rows written before this migration read `unknown`.
-- [ ] Commit.
+- [x] **GREEN:** implement the above. Rows written before this migration read `unknown`.
+- [x] Commit.
 
 ### Task 10: Paginated account listing
 
 **Files:** `AccountService`, `AccountRepository`, `AccountController`, `AccountsApiIT`
 
-- [ ] **RED:** with 3 accounts and `limit=2`, the listing returns pages of 2 and 1 in creation
+- [x] **RED:** with 3 accounts and `limit=2`, the listing returns pages of 2 and 1 in creation
   order, and a garbage cursor gives 400.
-- [ ] **GREEN:** keyset pagination on the account id (UUIDv7, time-ordered).
-- [ ] Commit.
+- [x] **GREEN:** keyset pagination on the account id (UUIDv7, time-ordered).
+- [x] Commit.
 
 ### Task 11: Versioned API contract
 
 **Files:** `docs/openapi.json`, `OpenApiContractIT`
 
-- [ ] **RED:** the test compares the canonicalized `/v3/api-docs` with `docs/openapi.json`. The file
+- [x] **RED:** the test compares the canonicalized `/v3/api-docs` with `docs/openapi.json`. The file
   is missing, so it fails.
-- [ ] **GREEN:** generate the file with `UPDATE_OPENAPI=true` and commit it.
-- [ ] Commit.
+- [x] **GREEN:** generate the file with `UPDATE_OPENAPI=true` and commit it.
+- [x] Commit.
 
 ### Task 12: Supply chain and load-test strictness
 
 **Files:** `.github/workflows/ci.yml` (Trivy image scan), `k6/transfer-load.js` (201 only)
 
-- [ ] Run Trivy locally against the image. The k6 run at 100/s must pass with 201-only checks.
-- [ ] Commit.
+- [x] Run Trivy locally against the image. The k6 run at 100/s must pass with 201-only checks.
+- [x] Commit.
 
 ### Task 13: Documentation
 
@@ -185,12 +187,12 @@ lands).
 - spec amendments
 - architecture (data model)
 
-- [ ] Link check.
-- [ ] Commit.
+- [x] Link check.
+- [x] Commit.
 
 ### Task 14: Review round 3 and verification
 
-- [ ] An independent reviewer covers the polish range.
-- [ ] Fix every Critical and Important finding, each with TDD.
-- [ ] Verify with a fresh clone running `./gradlew clean check`, a compose rebuild with the demo,
+- [x] An independent reviewer covers the polish range.
+- [x] Fix every Critical and Important finding, each with TDD.
+- [x] Verify with a fresh clone running `./gradlew clean check`, a compose rebuild with the demo,
   and a k6 run.

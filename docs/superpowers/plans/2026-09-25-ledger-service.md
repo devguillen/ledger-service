@@ -1,5 +1,7 @@
 # Ledger Service Implementation Plan
 
+> **Status:** completed. Every task below was implemented, reviewed twice and verified; see the git history.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a production-grade digital wallet on a double-entry ledger: correct
@@ -154,7 +156,7 @@ run under `test`, and Docker is required.
   with `@Import(TestcontainersConfig.class)` and `@ActiveProfiles("test")`. Its containers are singletons:
   `postgres:17-alpine` and `apache/kafka-native` (a pinned tag), both exposed as `@ServiceConnection` beans.
 
-- [ ] **Step 1: Generate the wrapper and write the build**
+- [x] **Step 1: Generate the wrapper and write the build**
 
   The `build.gradle.kts` needs:
   - Plugins: `java`, `jacoco`, `org.springframework.boot` 4.1.1,
@@ -173,7 +175,7 @@ run under `test`, and Docker is required.
   - JaCoCo: `jacocoTestCoverageVerification` with a LINE minimum of 0.85.
     Exclude `**/config/**` and `**/LedgerApplication*`. Wire it into `check`.
 
-- [ ] **Step 2: Write SmokeIT (fails: there is no application class)**
+- [x] **Step 2: Write SmokeIT (fails: there is no application class)**
 
 ```java
 class SmokeIT extends IntegrationTest {
@@ -184,22 +186,22 @@ class SmokeIT extends IntegrationTest {
 }
 ```
 
-- [ ] **Step 3: Run it and confirm the failure**
+- [x] **Step 3: Run it and confirm the failure**
   - Run `./gradlew test --tests '*SmokeIT'`.
   - Expected: FAIL (compilation / no `@SpringBootConfiguration`).
-- [ ] **Step 4: Add `LedgerApplication`, `application.yml`, and the empty migration dir**
+- [x] **Step 4: Add `LedgerApplication`, `application.yml`, and the empty migration dir**
   - `LedgerApplication` is annotated `@SpringBootApplication` and
     `@ConfigurationPropertiesScan`.
   - In `application.yml`, set `spring.threads.virtual.enabled=true` and
     graceful shutdown. Add the `ledger.*` defaults.
-- [ ] **Step 5: Add ArchitectureTest**
+- [x] **Step 5: Add ArchitectureTest**
   - Rules: `domain` depends only on `java..` and `dev.guillen.ledger.domain..`.
     `application` depends only on `java..`, `org.slf4j..`, and domain/application.
   - Adapter isolation: no class in `adapters.in..` depends on `adapters.out..`,
     and vice versa. The out-adapter sub-packages don't depend on each other.
   - Use `allowEmptyShould(true)` for now.
-- [ ] **Step 6: Run `./gradlew check` and expect it to pass**
-- [ ] **Step 7: Commit** with `build: scaffold spring boot 4 service with quality gates`
+- [x] **Step 6: Run `./gradlew check` and expect it to pass**
+- [x] **Step 7: Commit** with `build: scaffold spring boot 4 service with quality gates`
 
 ### Task 2: Domain primitives
 
@@ -230,7 +232,7 @@ public record TransactionId(UUID value) {}  public record HoldId(UUID value) {}
 Settlement ids: `00000000-0000-7000-8000-000000000986` (BRL), `…0840` (USD),
 `…0978` (EUR).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Money rejects 0, −1, and `MAX_AMOUNT + 1`, and accepts 1 and `MAX_AMOUNT`.
   - `CurrencyCode.parse` accepts `"BRL"` and rejects `"brl"`, `"XYZ"`, `null`,
     and `""` with `UNSUPPORTED_CURRENCY`.
@@ -238,12 +240,12 @@ Settlement ids: `00000000-0000-7000-8000-000000000986` (BRL), `…0840` (USD),
     - version is 7 and the variant is IETF;
     - the first 48 bits equal the millis;
     - 10,000 ids generated with increasing millis sort ascending.
-- [ ] **Step 2: Run the tests and see them FAIL**
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run the tests and see them FAIL**
+- [x] **Step 3: Implement**
   - `UuidV7`: `msb = (millis << 16) | 0x7000 | (rand12)` and
     `lsb = (rand62) | 0x8000_0000_0000_0000L`, after clearing the top 2 bits.
-- [ ] **Step 4: Run the tests and see them PASS**
-- [ ] **Step 5: Commit** with `feat(domain): money, currency, ids, error codes`
+- [x] **Step 4: Run the tests and see them PASS**
+- [x] **Step 5: Commit** with `feat(domain): money, currency, ids, error codes`
 
 ### Task 3: Accounts, transactions, posting engine
 
@@ -292,7 +294,7 @@ Factory rules:
   (`CURRENCY_MISMATCH`).
 - **Transfers:** `source.equals(destination)` is `SAME_ACCOUNT`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Deposit postings are `[settlement −x, target +x]`, and a deposit to a
     SYSTEM target gives `INVALID_ACCOUNT_TYPE`.
   - A BRL deposit into a USD account gives `CURRENCY_MISMATCH`.
@@ -309,10 +311,10 @@ Factory rules:
     - does not let a held amount be spent: with balance 100 and held 60, a debit
       of 50 fails;
     - propagates `ArithmeticException` on overflow.
-- [ ] **Step 2: Run the tests and see them FAIL**
-- [ ] **Step 3: Implement**
-- [ ] **Step 4: Run the tests and see them PASS**
-- [ ] **Step 5: Commit** with `feat(domain): accounts, double-entry transactions and posting engine`
+- [x] **Step 2: Run the tests and see them FAIL**
+- [x] **Step 3: Implement**
+- [x] **Step 4: Run the tests and see them PASS**
+- [x] **Step 5: Commit** with `feat(domain): accounts, double-entry transactions and posting engine`
 
 ### Task 4: Holds state machine
 
@@ -349,7 +351,7 @@ Rules:
 - **Void / expire:** release and set the status. The source must match
   `accountId` (`IllegalArgumentException`).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Authorize reduces the available balance but not the balance.
   - Authorize beyond the available balance gives `INSUFFICIENT_FUNDS`.
   - A TTL of 59s or 8d is rejected.
@@ -360,16 +362,16 @@ Rules:
   - A capture at `expiresAt` gives `HOLD_EXPIRED`.
   - Void releases the hold, and a void after a capture gives `HOLD_NOT_ACTIVE`.
   - Expire before `expiresAt` gives `IllegalStateException`.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(domain): two-phase holds`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(domain): two-phase holds`
 
 ### Task 5: Property-based invariant tests
 
 **Files:** Test: `domain/LedgerInvariantsProperties.java` (jqwik)
 
-- [ ] **Step 1: Write the property**
+- [x] **Step 1: Write the property**
   - Generate 1–60 random actions over 4 customer accounts plus the BRL
     settlement account: `Deposit(i, amt)`, `Withdraw(i, amt)`,
     `Transfer(i, j, amt)`, `Authorize(i, j, amt)`, `Capture(k, amt)`,
@@ -386,10 +388,10 @@ Rules:
     - **G3:** every customer has balance ≥ 0 and available ≥ 0;
     - **H1:** `heldAmount` equals the sum of that account's ACTIVE holds;
     - **T1:** every journal transaction sums to 0.
-- [ ] **Step 2: Run it** with `./gradlew test --tests '*LedgerInvariantsProperties'`.
+- [x] **Step 2: Run it** with `./gradlew test --tests '*LedgerInvariantsProperties'`.
   - Expected: PASS (1,000 tries). If it fails, apply systematic debugging to the
     domain, not to the test.
-- [ ] **Step 3: Commit** with `test(domain): property-based ledger invariants`
+- [x] **Step 3: Commit** with `test(domain): property-based ledger invariants`
 
 ### Task 6: Database schema and guards
 
@@ -511,7 +513,7 @@ CREATE INDEX outbox_published_idx ON outbox_events (published_at) WHERE publishe
 `V2` inserts the three SYSTEM settlement accounts (`owner_id = 'system'`) using
 the ids from Task 2.
 
-- [ ] **Step 1: Write the failing tests** in `DatabaseGuardsIT` (direct SQL)
+- [x] **Step 1: Write the failing tests** in `DatabaseGuardsIT` (direct SQL)
   - `UPDATE` / `DELETE` / `TRUNCATE` on postings and on ledger_transactions
     raise errors.
   - Inserting an unbalanced posting set inside a transaction fails at commit.
@@ -520,10 +522,10 @@ the ids from Task 2.
     the check.
   - A second reversal of the same tx violates the unique index.
   - The seeded settlement accounts exist.
-- [ ] **Step 2: Run the tests and confirm they FAIL** (the tables are missing)
-- [ ] **Step 3: Add the migrations**
-- [ ] **Step 4: Run the tests and confirm they PASS**
-- [ ] **Step 5: Commit** with `feat(db): ledger schema with append-only and balance guards`
+- [x] **Step 2: Run the tests and confirm they FAIL** (the tables are missing)
+- [x] **Step 3: Add the migrations**
+- [x] **Step 4: Run the tests and confirm they PASS**
+- [x] **Step 5: Commit** with `feat(db): ledger schema with append-only and balance guards`
 
 ### Task 7: Ports and JDBC persistence adapters
 
@@ -562,7 +564,7 @@ public record StatementEntry(long seq, TransactionId transactionId, TransactionT
 `JdbcTransactionRepository.insert` maps a `DuplicateKeyException` on
 `ledger_transactions_reversed_once` to `LedgerException(TRANSACTION_ALREADY_REVERSED)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - insert/find round-trips for accounts, transactions (postings in order), and
     holds;
   - `lockAll` returns every requested existing account and omits missing ones;
@@ -571,11 +573,11 @@ public record StatementEntry(long seq, TransactionId transactionId, TransactionT
     timestamp comes after the first commit;
   - `findStatement` pages with `beforeSeq`;
   - `lockDueForExpiry` skips rows already locked by another transaction.
-- [ ] **Step 2: Run them and confirm they FAIL.**
-- [ ] **Step 3: Implement** using `JdbcClient` with named params and explicit
+- [x] **Step 2: Run them and confirm they FAIL.**
+- [x] **Step 3: Implement** using `JdbcClient` with named params and explicit
   row mappers. Map `timestamptz` ↔ `Instant` through `OffsetDateTime`.
-- [ ] **Step 4: Run them and confirm they PASS.**
-- [ ] **Step 5: Commit** with `feat(persistence): jdbc repositories with ordered row locking`
+- [x] **Step 4: Run them and confirm they PASS.**
+- [x] **Step 5: Commit** with `feat(persistence): jdbc repositories with ordered row locking`
 
 ### Task 8: Idempotency
 
@@ -614,7 +616,7 @@ Behavior:
     commit and is only a guard.
   - otherwise → `loader(resourceId)` with `replayed = true`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - A first call executes once.
   - A second call with the same fingerprint does not execute and has
     `replayed == true`.
@@ -622,10 +624,10 @@ Behavior:
   - Two callers with the same key are independent.
   - Repo IT: `tryInsert` returns false on the second insert, and
     `deleteCreatedBefore` removes only old rows.
-- [ ] **Step 2: Run them and confirm they FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and confirm they PASS.**
-- [ ] **Step 5: Commit** with `feat(idempotency): per-caller idempotency keys with fingerprint check`
+- [x] **Step 2: Run them and confirm they FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and confirm they PASS.**
+- [x] **Step 5: Commit** with `feat(idempotency): per-caller idempotency keys with fingerprint check`
 
 ### Task 9: Security, errors, and the accounts slice (first vertical slice)
 
@@ -687,7 +689,7 @@ Security matrix:
 - **Wallet or operator:** the rest of `/v1/**`.
 - **Public:** `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `AccountsApiIT`:
     - opening an account returns 201 with balance 0 and the owner equal to `sub`;
     - replaying the same key gives the same id with `Idempotent-Replayed: true`;
@@ -707,8 +709,8 @@ Security matrix:
     - `/v3/api-docs` returns 200 without a token.
   - `RequestFingerprintTest`: the same body with different path → different
     hash; the same body and path → the same hash.
-- [ ] **Step 2: Run them and confirm they FAIL.**
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run them and confirm they FAIL.**
+- [x] **Step 3: Implement**
   - `ApiExceptionHandler`:
     - extends `ResponseEntityExceptionHandler` and maps to `ProblemDetail`
       with `type=https://ledger.guillen.dev/problems/<code-kebab>`;
@@ -720,8 +722,8 @@ Security matrix:
     - `LedgerException` → `ErrorStatus.of(code)`;
     - other exceptions → 500 `INTERNAL_ERROR`, logged at ERROR.
   - `ErrorStatus` maps error codes to statuses per spec §6.
-- [ ] **Step 4: Run them and confirm they PASS.**
-- [ ] **Step 5: Commit** with `feat(api): jwt security, problem details and accounts endpoints`
+- [x] **Step 4: Run them and confirm they PASS.**
+- [x] **Step 5: Commit** with `feat(api): jwt security, problem details and accounts endpoints`
 
 ### Task 10: Deposits, withdrawals, transfers, statement
 
@@ -766,7 +768,7 @@ allowed, but they must exist and be CUSTOMER accounts. Request DTO validation:
   property names in the Jackson 3 docs, or use a
   `JsonMapperBuilderCustomizer` bean.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `MovementsApiIT`:
     - an operator deposit of 10_000 gives 201; the account balance is then
       10_000 and the settlement account is −10_000 or less;
@@ -803,10 +805,10 @@ allowed, but they must exist and be CUSTOMER accounts. Request DTO validation:
     - an unknown field gives 400;
     - a description of 501 chars gives 400;
     - none of these returns 500.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(api): deposits, withdrawals, transfers and paginated statement`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(api): deposits, withdrawals, transfers and paginated statement`
 
 ### Task 11: Transaction lookup and reversal
 
@@ -829,7 +831,7 @@ Reverse flow:
 4. Check `findReversalOf`. If present, `TRANSACTION_ALREADY_REVERSED`.
 5. Call `original.reverse(...)`, then `postingService.post`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - A payer or payee can `GET` the transfer, and a third party gets 404.
   - Reversing a transfer restores both balances.
   - `GET` of the original then shows `reversedByTransactionId`.
@@ -839,10 +841,10 @@ Reverse flow:
     `INSUFFICIENT_FUNDS`.
   - A wallet token calling reversal gets 403.
   - Reversing a deposit returns the money to settlement.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(api): transaction lookup and reversals`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(api): transaction lookup and reversals`
 
 ### Task 12: Holds API and expiry
 
@@ -871,7 +873,7 @@ public final class HoldService {
 - **Expiry test:** use `MutableClock` (it replaces the `Clock` bean in the test
   config) and call `holdService.expireDue(100)` directly.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Authorize 4_000 on a balance of 10_000: available becomes 6_000 and the
     balance stays 10_000.
   - Authorize beyond available gives 422 `INSUFFICIENT_FUNDS`.
@@ -889,10 +891,10 @@ public final class HoldService {
   - `expiresInSeconds=30` gives 400.
   - An idempotent replay of capture returns the same hold without a second
     posting.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(api): two-phase holds with capture, void and expiry`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(api): two-phase holds with capture, void and expiry`
 
 ### Task 13: Concurrency suite
 
@@ -927,12 +929,12 @@ Tests, using real HTTP with a fixed thread pool of 32:
   void succeeds, or the hold ends up EXPIRED. `held_amount` is 0, and
   `reconcile().clean()` holds.
 
-- [ ] **Step 1: Write the tests.** They should pass if Tasks 7–12 are right. If
+- [x] **Step 1: Write the tests.** They should pass if Tasks 7–12 are right. If
   one fails, use systematic-debugging before touching production code.
-- [ ] **Step 2: Run** `./gradlew test --tests '*ConcurrencyIT'` and expect PASS.
-- [ ] **Step 3: Run** `./gradlew check` and expect PASS.
-- [ ] **Step 4: Commit** with `test: concurrency suite and reconciliation queries`
-- [ ] **Step 5: REVIEW ROUND 1.**
+- [x] **Step 2: Run** `./gradlew test --tests '*ConcurrencyIT'` and expect PASS.
+- [x] **Step 3: Run** `./gradlew check` and expect PASS.
+- [x] **Step 4: Commit** with `test: concurrency suite and reconciliation queries`
+- [x] **Step 5: REVIEW ROUND 1.**
   - Dispatch an independent code reviewer
     (superpowers:requesting-code-review) over the range from the first commit to
     HEAD.
@@ -966,7 +968,7 @@ Properties:
 
 Producer settings: `acks=all`, `enable.idempotence=true`, String serializers.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - A transfer produces a `TransactionPosted` outbox row.
   - `relayBatch()` publishes it: a consumer on `ledger.events.v1` receives a
     record with key = the tx id, headers `event-id` and `event-type`, and an
@@ -978,10 +980,10 @@ Producer settings: `acks=all`, `enable.idempotence=true`, String serializers.
     context), the row gets `attempts=1` and `last_error` set, and stays
     unpublished.
   - `OutboxHousekeeping` deletes published rows older than the retention.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(events): transactional outbox relayed to kafka`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(events): transactional outbox relayed to kafka`
 
 ### Task 15: Scheduling, reconciliation job, housekeeping, metrics
 
@@ -1003,7 +1005,7 @@ false so tests call jobs directly):
 
 Every job catches and logs exceptions so the scheduler keeps running.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Reconciliation is clean after normal traffic.
   - After corrupting a customer balance in SQL (a direct `UPDATE accounts`,
     which is allowed because only postings are append-only), `reconcile()`
@@ -1013,10 +1015,10 @@ Every job catches and logs exceptions so the scheduler keeps running.
   - After a transfer, `ledger.transactions.posted{type=TRANSFER}` has
     incremented.
   - Housekeeping deletes old idempotency keys.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(ops): scheduled jobs, reconciliation and ledger metrics`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(ops): scheduled jobs, reconciliation and ledger metrics`
 
 ### Task 16: Observability and API docs
 
@@ -1032,16 +1034,16 @@ Every job catches and logs exceptions so the scheduler keeps running.
   info/contact.
 - Test: `api/OperationalEndpointsIT.java`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - The management port's `/actuator/health/readiness` returns UP without a
     token.
   - `/actuator/prometheus` contains `ledger_transactions_posted_total`.
   - A problem response carries a non-blank `traceId`.
   - The OpenAPI JSON has a bearer security scheme and lists `/v1/transfers`.
-- [ ] **Step 2: Run them and see them FAIL.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and see them PASS.**
-- [ ] **Step 5: Commit** with `feat(ops): management port, structured logs, tracing and openapi`
+- [x] **Step 2: Run them and see them FAIL.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them and see them PASS.**
+- [x] **Step 5: Commit** with `feat(ops): management port, structured logs, tracing and openapi`
 
 ### Task 17: Container and local environment
 
@@ -1068,32 +1070,32 @@ Every job catches and logs exceptions so the scheduler keeps running.
   - hold events.
 - `scripts/demo.sh`, which gets tokens and runs an end-to-end flow with curl.
 
-- [ ] **Step 1:** Run `docker compose up -d --build` and wait until healthy.
-- [ ] **Step 2:** Run `scripts/demo.sh`. Expect:
+- [x] **Step 1:** Run `docker compose up -d --build` and wait until healthy.
+- [x] **Step 2:** Run `scripts/demo.sh`. Expect:
   - accounts opened, a deposit, a transfer, a hold, a capture, and a reversal all
     succeed;
   - the final balances printed match the expected values;
   - the Kafka topic contains the events (checked with `kafka-console-consumer`
     inside the container).
-- [ ] **Step 3:** Confirm Prometheus scrapes the ledger target (UP) and the
+- [x] **Step 3:** Confirm Prometheus scrapes the ledger target (UP) and the
   Grafana dashboard loads.
-- [ ] **Step 4: Commit** with `build: container image and local environment with observability stack`
+- [x] **Step 4: Commit** with `build: container image and local environment with observability stack`
 
 ### Task 18: Load test
 
 **Files:** `k6/transfer-load.js`, `docs/load-test.md`
 
-- [ ] **Step 1:** Write the k6 script.
+- [x] **Step 1:** Write the k6 script.
   - `setup` gets tokens, opens 50 accounts, and funds them.
   - The scenario runs a constant arrival rate of 200 transfers/s for 60 s with
     random pairs.
   - Thresholds: `http_req_failed < 1%` (422s are counted as expected via
     `responseCallback`) and `p(95) < 250ms`.
-- [ ] **Step 2:** Run it with `docker run --network … grafana/k6 run` against
+- [x] **Step 2:** Run it with `docker run --network … grafana/k6 run` against
   compose. Record the actual throughput, latency percentiles, and machine specs
   in `docs/load-test.md`. After the run, confirm reconciliation is clean via the
   log or metric.
-- [ ] **Step 3: Commit** with `perf: k6 transfer load test and results`
+- [x] **Step 3: Commit** with `perf: k6 transfer load test and results`
 
 ### Task 19: CI and supply chain
 
@@ -1111,9 +1113,9 @@ Every job catches and logs exceptions so the scheduler keeps running.
 - `codeql.yml` covers java-kotlin with manual build mode (`./gradlew compileJava`).
 - Dependabot runs weekly for gradle, docker, and github-actions.
 
-- [ ] **Step 1:** Write the workflows. Validate the YAML syntax locally with
+- [x] **Step 1:** Write the workflows. Validate the YAML syntax locally with
   `python -c "import yaml,sys;[yaml.safe_load(open(f)) for f in sys.argv[1:]]" …`.
-- [ ] **Step 2: Commit** with `ci: build, test, coverage, codeql and dependabot`
+- [x] **Step 2: Commit** with `ci: build, test, coverage, codeql and dependabot`
 
 ### Task 20: Documentation
 
@@ -1123,17 +1125,17 @@ context, components, transfer sequence, hold state machine, outbox flow),
 (alerts → actions: reconciliation mismatch, outbox backlog, hold expiry lag, DB
 lock contention; common SQL), `docs/api-examples.md` (curl).
 
-- [ ] **Step 1:** Write the docs. Every command in the README must have actually
+- [x] **Step 1:** Write the docs. Every command in the README must have actually
   been run in Tasks 17–18.
-- [ ] **Step 2:** Check that the links work (relative paths exist).
-- [ ] **Step 3: Commit** with `docs: readme (en/pt-br), architecture, adrs and runbook`
-- [ ] **Step 4: REVIEW ROUND 2 (final).**
+- [x] **Step 2:** Check that the links work (relative paths exist).
+- [x] **Step 3: Commit** with `docs: readme (en/pt-br), architecture, adrs and runbook`
+- [x] **Step 4: REVIEW ROUND 2 (final).**
   - An independent whole-branch reviewer (superpowers:requesting-code-review),
     plus the `security-review` skill.
   - Process the feedback with superpowers:receiving-code-review, fix it, and
     re-run `./gradlew check`.
-- [ ] **Step 5:** Apply superpowers:verification-before-completion:
+- [x] **Step 5:** Apply superpowers:verification-before-completion:
   - a fresh `./gradlew clean check`;
   - `docker compose up --build` with the demo script;
   - report the evidence.
-- [ ] **Step 6:** Apply superpowers:finishing-a-development-branch.
+- [x] **Step 6:** Apply superpowers:finishing-a-development-branch.
