@@ -27,6 +27,9 @@ ArchUnit · k6 · GitHub Actions.
 | Histórico reescrito | Tabelas que só aceitam inserção (triggers bloqueiam `UPDATE`/`DELETE`/`TRUNCATE`); correções viram estornos | `DatabaseGuardsIT` |
 | Evento perdido ou fantasma | Outbox transacional + relay `SKIP LOCKED` para o Kafka, entrega at-least-once ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consome o tópico real |
 | Divergência silenciosa | Job de reconciliação recalcula as invariantes e exporta uma métrica que dispara alerta | `ReconciliationIT` corrompe um saldo e espera o alarme |
+| "Quem moveu esse dinheiro?" | Toda transação registra quem a iniciou, e toda reserva quem a autorizou e quem a encerrou; o domínio não cria nenhuma sem autor ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT`; `MigrationUpgradeIT` atualiza um banco já populado |
+| Sobrecarga vira engarrafamento | Timeouts de lock e de statement respondem rápido com `503 TEMPORARILY_UNAVAILABLE`; repetir com a mesma `Idempotency-Key` é seguro | `BackPressureApiIT` |
+| A API muda sem ninguém perceber | O contrato OpenAPI é versionado em [docs/openapi.json](docs/openapi.json); qualquer mudança vira um diff revisável | `OpenApiContractIT` |
 
 Diagramas: [docs/architecture.md](docs/architecture.md). Spec de design e plano de implementação:
 [docs/superpowers](docs/superpowers).
@@ -74,12 +77,29 @@ o [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (problem details), com um `
 | `POST /v1/deposits` | operador | Entrada de dinheiro vinda da liquidação |
 | `GET /v1/transactions/{id}` | partes / operador | Transação com seus lançamentos |
 | `POST /v1/transactions/{id}/reversal` | operador | Estorno por transação compensatória, no máximo uma vez |
-| `POST /v1/holds` · `…/capture` · `…/void` · `GET /v1/holds/{id}` | operador | Reserva em duas fases: autorizar → capturar (parcial permitido) / cancelar / expirar |
+| `POST /v1/holds` · `POST /v1/holds/{id}/capture` · `POST /v1/holds/{id}/void` · `GET /v1/holds/{id}` | operador | Reserva em duas fases: autorizar → capturar (parcial permitido) / cancelar / expirar |
+
+O contrato completo, com todos os códigos de status, está em [docs/openapi.json](docs/openapi.json)
+(também servido em `/v3/api-docs`). Operadores veem quem iniciou cada transação (`initiatedBy`);
+clientes, não. Toda mudança também é publicada no Kafka: veja [docs/events.md](docs/events.md).
+
+Exemplo de erro (os campos e textos da API são em inglês):
+
+```json
+{
+  "type": "https://ledger.guillen.dev/problems/insufficient-funds",
+  "title": "Insufficient funds",
+  "status": 422,
+  "detail": "Account 0199… has insufficient available funds for a debit of 1001",
+  "code": "INSUFFICIENT_FUNDS",
+  "traceId": "6af548b9eb0f71d9ca568833ae7e4940"
+}
+```
 
 ## Testes
 
 ```bash
-./gradlew check     # precisa de Docker: formatação, 225+ testes, regras de arquitetura, cobertura ≥ 85%
+./gradlew check     # precisa de Docker: formatação, 270+ testes, regras de arquitetura, cobertura ≥ 85%
 ```
 
 | Camada | O que roda |
@@ -90,6 +110,8 @@ o [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (problem details), com um `
 | Integração (Testcontainers) | Cada endpoint via HTTP real, com JWT RS256 real, PostgreSQL e Kafka |
 | Concorrência | Gasto duplo com 32 threads, corridas de idempotência, tempestade de transferências, corridas de reserva |
 | Proteções do banco | Triggers de append-only, trigger de balanceamento, CHECKs, estorno único |
+| Migrações | Atualização de um banco populado por uma versão anterior do schema |
+| Contrato da API | O documento OpenAPI servido precisa bater com [docs/openapi.json](docs/openapi.json) |
 | Carga (k6) | [docs/load-test.md](docs/load-test.md) |
 
 ## Operação
@@ -102,6 +124,24 @@ o [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (problem details), com um `
 - **Logs:** JSON estruturado (ECS) nos containers. Toda linha traz `traceId` / `spanId`.
 - **Jobs** (seguros em todas as réplicas): relay do outbox, expiração de reservas, reconciliação e
   limpezas por retenção.
+- **Auditoria:** as consultas de "quem fez o quê" estão no
+  [runbook](docs/runbook.md#audit-who-did-what).
+- **Cadeia de suprimentos:** o CI escaneia a imagem do container com o Trivy e falha em
+  vulnerabilidades HIGH ou CRITICAL que tenham correção.
+
+## Estrutura do projeto
+
+```
+src/main/java/dev/guillen/ledger
+├── domain/          Java puro: Money, Account, LedgerTransaction, Ledger, Hold, eventos
+├── application/     casos de uso + portas (sem imports de framework)
+├── adapters/in/     web (REST, segurança, erros), agendamento
+├── adapters/out/    persistência (JdbcClient), outbox (Kafka), métricas, ids
+└── config/          ligação dos componentes
+src/main/resources/db/migration   schema Flyway com proteções no banco
+docs/                arquitetura, ADRs, contrato da API, eventos, runbook, teste de carga, spec e plano
+ops/                 configuração do Prometheus, do Grafana e do provedor de identidade
+```
 
 ## Escopo e próximos passos
 
@@ -111,4 +151,3 @@ passos naturais, cada um com o caminho documentado:
 - contas de liquidação fragmentadas para mais vazão de depósitos (ADR-0002)
 - relay via CDC (ADR-0005)
 - rate limiting no gateway
-- registro do operador que iniciou cada transação

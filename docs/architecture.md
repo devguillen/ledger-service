@@ -144,6 +144,7 @@ erDiagram
     varchar type
     char currency
     uuid reverses_transaction_id
+    varchar initiated_by "audit: JWT subject"
   }
   postings {
     bigint seq PK "append-only, statement order"
@@ -159,11 +160,14 @@ erDiagram
     bigint amount
     varchar status
     timestamptz expires_at
+    varchar authorized_by "audit"
+    varchar closed_by "audit; system = expiry"
   }
 ```
 
 Operational tables: `idempotency_keys` (per-caller key, fingerprint, created resource) and
-`outbox_events` (event payloads awaiting or after publication).
+`outbox_events` (event payloads awaiting or after publication, claimed in `seq` order). The event
+catalog is in [events.md](events.md).
 
 ## Where each guarantee lives
 
@@ -178,3 +182,5 @@ Operational tables: `idempotency_keys` (per-caller key, fingerprint, created res
 | Customers see only their own money | `AccessPolicy` (customer accounts they own; 404 otherwise) |
 | Events are never lost | Transactional outbox; at-least-once relay |
 | Drift is detected | Reconciliation job (G1–G4) → `ledger.reconciliation.mismatches` alert |
+| Every movement has an author | `Actor` required by every transaction factory and hold transition; append-only `initiated_by`; `CHECK` on `closed_by` (ADR-0007) |
+| The API does not drift unnoticed | `OpenApiContractIT` pins the served document to `docs/openapi.json` |

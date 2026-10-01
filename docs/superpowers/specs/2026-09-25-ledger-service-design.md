@@ -79,6 +79,9 @@ JaCoCo, and k6.
 - `id` (UUIDv7), `ownerId` (JWT `sub`; `system` for system accounts), `type`
   (`CUSTOMER` | `SYSTEM`), `currency`, `balance` (ledger balance), `heldAmount`,
   and `createdAt`.
+- Ids strictly increase within a process: a counter in the UUIDv7 `rand_a` field
+  orders ids of the same millisecond, so listings keyed by id follow creation
+  order (amended in the polish round).
 - Every account id a client supplies (deposit target, withdrawal source, transfer
   source/destination, hold source/destination) must be a `CUSTOMER` account,
   otherwise `422 INVALID_ACCOUNT_TYPE`. Only the service itself touches system
@@ -92,7 +95,10 @@ JaCoCo, and k6.
 ### 3.3 Transactions and postings
 - A `Transaction` has `id`, `type` (`DEPOSIT`, `WITHDRAWAL`, `TRANSFER`,
   `HOLD_CAPTURE`, `REVERSAL`), `description`, `reversesTransactionId?`,
-  `createdAt`, and ≥ 2 `Posting(accountId, signedAmount)`.
+  `initiatedBy`, `createdAt`, and ≥ 2 `Posting(accountId, signedAmount)`.
+- **Audit trail (amended in the polish round, ADR-0007):** `initiatedBy` is the
+  JWT `sub` of the caller who caused the transaction. A reversal belongs to
+  whoever reversed. Rows written before the audit trail carry `unknown`.
 - **Invariant T1:** the postings sum to exactly zero.
 - **Invariant T2:** all postings share the currency of their accounts.
 - **Invariant T3:** a posting amount is never zero.
@@ -112,7 +118,11 @@ JaCoCo, and k6.
 ### 3.4 Holds
 - `Hold` has `id`, `accountId`, `destinationAccountId`, `amount`, `status`
   (`ACTIVE` | `CAPTURED` | `VOIDED` | `EXPIRED`), `expiresAt`,
-  `captureTransactionId?`, `capturedAmount?`, `createdAt`, and `updatedAt`.
+  `captureTransactionId?`, `capturedAmount?`, `authorizedBy`, `closedBy?`,
+  `createdAt`, and `updatedAt`.
+- `closedBy` is whoever captured or voided the hold, or `system` for an expiry.
+  It is set exactly when the hold is no longer `ACTIVE` (DB `CHECK`; amended in
+  the polish round).
 - **Authorize:** source and destination must be distinct `CUSTOMER` accounts in
   the request currency. Requires `availableBalance ≥ amount`, then adds `amount`
   to `heldAmount`. It writes no postings.
@@ -152,8 +162,11 @@ JaCoCo, and k6.
 
 - Every mutating use case runs in **one database transaction** at READ COMMITTED.
 - Every involved account is locked with
-  `SELECT … WHERE id = ANY(?) ORDER BY id FOR UPDATE`. Locks are always taken in
-  ascending id order, so two concurrent operations cannot deadlock.
+  `SELECT … WHERE id IN (…) ORDER BY id FOR NO KEY UPDATE`. Locks are always
+  taken in ascending id order, so two concurrent operations cannot deadlock.
+  `NO KEY UPDATE` (amended in the polish round) still excludes other writers but
+  not the foreign-key checks of rows that merely reference an account, so
+  authorizing a hold locks only the source account and reads the destination.
 - Business rules are checked against locked, current rows. Postings, balance
   updates, the outbox event, and the idempotency record all commit atomically.
 - **Trade-off (ADR-0002):** hot accounts, such as the settlement account on every
@@ -192,7 +205,7 @@ Errors use `application/problem+json` (RFC 9457).
 | Method & path | Scope | Result |
 |---|---|---|
 | `POST /v1/accounts` `{currency}` | `wallet` | `201` Account (owned by caller) |
-| `GET /v1/accounts` | `wallet` | Caller's accounts |
+| `GET /v1/accounts?limit=&cursor=` | `wallet` | Caller's accounts, oldest first, paginated |
 | `GET /v1/accounts/{id}` | `wallet` (owner) / `ledger:operator` | Account |
 | `GET /v1/accounts/{id}/entries?limit=&cursor=` | owner / operator | Statement page, newest first |
 | `POST /v1/deposits` `{accountId, amount, currency, description?}` | `ledger:operator` | `201` Transaction |
@@ -205,19 +218,31 @@ Errors use `application/problem+json` (RFC 9457).
 | `POST /v1/holds/{id}/capture` `{amount}` | `ledger:operator` | `200` Hold |
 | `POST /v1/holds/{id}/void` | `ledger:operator` | `200` Hold |
 
-- **Pagination:** keyset on posting `seq`. `cursor` is an opaque base64url token,
-  `limit` is 1–100 (default 20), and the response is `{items, nextCursor}`.
+- **Pagination:** keyset on posting `seq` for statements, and on the account id
+  for the account listing (amended in the polish round). `cursor` is an opaque
+  base64url token with a versioned prefix per listing, so a cursor from one
+  listing is rejected by another. `limit` is 1–100 (default 20), and the response
+  is `{items, nextCursor}`.
+- **Audit fields:** a transaction shows `initiatedBy` to operators only, because
+  customers must not learn operator identities or who sent them money. Holds
+  (operator-only) show `authorizedBy` and `closedBy`.
+- **Contract:** the OpenAPI document is versioned in `docs/openapi.json` and a
+  test fails when the served document drifts from it (amended in the polish
+  round).
 - **Authorization:** a non-operator sees only `CUSTOMER` accounts they own. The
   type check matters because system accounts carry the reserved owner id `system`,
   which a token subject could collide with. Touching any other account gives
   `404` (existence is not leaked).
 - **Authentication failures:**
   - A missing or invalid token → `401 UNAUTHENTICATED`. Invalid includes a
-    missing, blank, over-255-character or control-character `sub`.
+    missing, blank, over-255-character or control-character `sub`, the reserved
+    `sub` `system`, and an audience that does not name this service (amended in
+    the polish round).
   - A missing scope → `403 ACCESS_DENIED`.
   - These two codes are web-level and are not part of the domain's `ErrorCode`.
 - **Free text** (`description`, `reason`) must not contain control characters
-  (`400 VALIDATION_FAILED`).
+  or unpaired UTF-16 surrogates (`400 VALIDATION_FAILED`; surrogates amended in
+  the polish round).
 - A transfer to self is rejected (`422 SAME_ACCOUNT`). Destinations must be
   `CUSTOMER` accounts.
 
@@ -243,23 +268,31 @@ Every problem body includes `code` and `traceId`.
   same transaction as the business change.
 - **Relay:** a scheduled poller claims batches with
   `… WHERE published_at IS NULL ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED` (`seq` is an identity column; amended in the polish round, as ties on `created_at` were broken randomly),
-  so it is safe to run on several instances. It publishes synchronously to topic
-  `ledger.events.v1` with key `aggregate_id`, then marks rows published. If a
-  publish fails, the relay increments `attempts`, records `last_error`, and stops
-  the batch to preserve order.
+  so it is safe to run on several instances. It sends the batch to topic
+  `ledger.events.v1` with key `aggregate_id`, pipelined, waits for the
+  acknowledgements within one deadline, and marks acknowledged rows published. A
+  failed event holds back the rest of its aggregate, and a send that fails
+  synchronously stops the batch. Failures increment `attempts` and record
+  `last_error` (amended after code review round 2).
 - **Delivery is at-least-once.** Headers carry `event-id` and `event-type` so
   consumers can deduplicate.
 - **Events:** `AccountOpened`, `TransactionPosted` (all postings included; it also
   covers reversals and captures), `HoldAuthorized`, `HoldCaptured`,
   `HoldVoided`, and `HoldExpired`.
-- Envelope: `{eventId, eventType, occurredAt, aggregateType, aggregateId, data}`.
+- Envelope: `{eventId, eventType, schemaVersion, occurredAt, aggregateType,
+  aggregateId, data}`. Additive changes keep `schemaVersion` at 1; breaking
+  changes bump it. Events carry the actor of the change (`initiatedBy`,
+  `authorizedBy`, `capturedBy`, `voidedBy`). The catalog is `docs/events.md`
+  (amended in the polish round).
 - Published rows older than 7 days are purged.
 - **Metric:** `ledger.outbox.pending` (gauge).
 
 ## 8. Security
 
-- The service is an OAuth2 resource server that validates JWTs (issuer,
-  signature, and expiry).
+- The service is an OAuth2 resource server that validates JWTs: signature,
+  expiry and not-before, issuer, audience (default `ledger-service`), and a
+  usable subject. One shared validator is used by the production decoder and by
+  the tests (amended in the polish round).
 - **Local development:** `docker compose` runs `mock-oauth2-server` as the issuer.
 - **Tests:** tests sign real JWTs with an in-test RSA key.
 - Scopes come from the `scope` claim and map to `SCOPE_wallet` and

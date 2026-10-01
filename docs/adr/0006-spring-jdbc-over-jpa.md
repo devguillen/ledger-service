@@ -7,7 +7,7 @@
 
 The correctness of this service depends on the exact SQL it runs:
 
-- `SELECT ... ORDER BY id FOR UPDATE` for deadlock-free locking
+- `SELECT ... ORDER BY id FOR NO KEY UPDATE` for deadlock-free locking
 - `FOR UPDATE SKIP LOCKED` for sweepers and the relay
 - `INSERT ... ON CONFLICT DO NOTHING` for idempotency
 - keyset pagination
@@ -20,8 +20,9 @@ would save little code, because the domain model is small and the mapping is sim
 ## Decision
 
 Use Spring's `JdbcClient` with explicit, named-parameter SQL and hand-written row mappers in the
-persistence adapter. Flyway owns the schema (`V1__ledger_schema.sql`, `V2__seed_settlement_accounts.sql`).
-Domain objects stay persistence-ignorant (`Account.restore(...)`, `Hold.restore(...)`).
+persistence adapter. Flyway owns the schema through forward-only migrations in
+`src/main/resources/db/migration`. Domain objects stay persistence-ignorant (`Account.restore(...)`,
+`Hold.restore(...)`).
 
 ## Consequences
 
@@ -30,4 +31,6 @@ Domain objects stay persistence-ignorant (`Account.restore(...)`, `Hold.restore(
   PostgreSQL.
 - Database guards (triggers, CHECKs, a deferred constraint trigger, a unique partial index) are
   first-class and tested directly in `DatabaseGuardsIT`.
+- Migrations are tested on data, not only on an empty database: `MigrationUpgradeIT` migrates a
+  database to an older version, fills it the way that version did, then runs the rest.
 - Adding an entity costs a small mapper. That is acceptable at this domain size.

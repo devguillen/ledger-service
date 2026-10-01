@@ -29,8 +29,9 @@ silently return the wrong result.
   together with its key. It had no effect, so a retry with the same key is evaluated afresh and
   may succeed once funds arrive. This is a deliberate difference from Stripe, which also caches
   4xx results.
-- A replay returns the **current** representation of the resource. For immutable transactions it
-  is identical. For a hold it reflects later transitions.
+- A replay returns the **current** representation of the resource. A transaction's postings never
+  change, but `reversedByTransactionId` appears once it has been reversed. A hold reflects its later
+  transitions (captured, voided or expired).
 - Keys are purged after 24 hours by a scheduled job. Later retries count as new requests.
 
 ## Consequences

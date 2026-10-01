@@ -26,6 +26,9 @@ ArchUnit · k6 · GitHub Actions.
 | History rewritten | Append-only tables (triggers block `UPDATE`/`DELETE`/`TRUNCATE`); corrections are reversals | `DatabaseGuardsIT` |
 | Events lost or phantom | Transactional outbox + `SKIP LOCKED` relay to Kafka, at least once ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consumes the real topic |
 | Silent drift | Reconciliation job re-derives all invariants and exports a gauge that alerts | `ReconciliationIT` corrupts a balance and expects the alarm |
+| "Who moved this money?" | Every transaction records who initiated it and every hold who authorized and closed it; the domain cannot build one without an author ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT`; `MigrationUpgradeIT` upgrades a populated database |
+| Overload turns into a pile-up | Lock and statement timeouts answer `503 TEMPORARILY_UNAVAILABLE` fast; a retry with the same `Idempotency-Key` is safe | `BackPressureApiIT` |
+| The API drifts unnoticed | The OpenAPI contract is versioned in [docs/openapi.json](docs/openapi.json); any change is a reviewable diff | `OpenApiContractIT` |
 
 Architecture diagrams: [docs/architecture.md](docs/architecture.md). Design spec and
 implementation plan: [docs/superpowers](docs/superpowers).
@@ -74,6 +77,10 @@ request's `traceId`.
 | `POST /v1/transactions/{id}/reversal` | operator | Compensating transaction; at most once |
 | `POST /v1/holds` · `POST /v1/holds/{id}/capture` · `POST /v1/holds/{id}/void` · `GET /v1/holds/{id}` | operator | Two-phase reservation: authorize → capture (partial allowed) / void / expire |
 
+The full contract, with every status code, is [docs/openapi.json](docs/openapi.json) (also served
+at `/v3/api-docs`). Operators see who initiated each transaction (`initiatedBy`); customers do not.
+Every change is also published to Kafka: see [docs/events.md](docs/events.md).
+
 ```json
 {
   "type": "https://ledger.guillen.dev/problems/insufficient-funds",
@@ -88,7 +95,7 @@ request's `traceId`.
 ## Test it
 
 ```bash
-./gradlew check     # needs Docker: formatting, 225+ tests, architecture rules, coverage ≥ 85%
+./gradlew check     # needs Docker: formatting, 270+ tests, architecture rules, coverage ≥ 85%
 ```
 
 | Layer | What runs |
@@ -99,6 +106,8 @@ request's `traceId`.
 | Integration (Testcontainers) | Every endpoint over real HTTP with real RS256 JWTs, PostgreSQL and Kafka |
 | Concurrency | 32-thread double spends, idempotency races, transfer storms, hold races |
 | Database guards | Append-only triggers, balance trigger, CHECKs, single reversal |
+| Migrations | Upgrade of a database populated by an older schema version |
+| API contract | The served OpenAPI document must match [docs/openapi.json](docs/openapi.json) |
 | Load (k6) | [docs/load-test.md](docs/load-test.md) |
 
 ## Operate it
@@ -110,6 +119,9 @@ request's `traceId`.
   [runbook](docs/runbook.md).
 - **Logs:** structured ECS JSON in containers. Every line carries `traceId` / `spanId`.
 - **Jobs** (safe on every replica): outbox relay, hold expiry, reconciliation, retention purges.
+- **Audit:** "who did what" queries are in the [runbook](docs/runbook.md#audit-who-did-what).
+- **Supply chain:** CI scans the container image with Trivy and fails on fixable HIGH or CRITICAL
+  vulnerabilities.
 
 ## Project layout
 
@@ -121,7 +133,7 @@ src/main/java/dev/guillen/ledger
 ├── adapters/out/    persistence (JdbcClient), outbox (Kafka), metrics, ids
 └── config/          wiring
 src/main/resources/db/migration   Flyway schema with DB-level guards
-docs/                architecture, ADRs, runbook, load test, spec and plan
+docs/                architecture, ADRs, API contract, events, runbook, load test, spec and plan
 ops/                 Prometheus, Grafana and identity provider configuration
 ```
 
@@ -133,4 +145,3 @@ steps, each with a documented path:
 - sharded settlement accounts for higher deposit throughput (ADR-0002)
 - CDC-based relay (ADR-0005)
 - rate limiting at the gateway
-- recording the initiating operator on every transaction
