@@ -24,7 +24,7 @@ ArchUnit · k6 · GitHub Actions.
 | Retries pay twice | Idempotency key claimed **inside** the business transaction ([ADR-0003](docs/adr/0003-idempotency-semantics.md)) | 30 identical concurrent requests → one transaction, 29 replays |
 | Money created or destroyed | Signed postings sum to zero, checked in the domain and again by a deferred DB trigger at commit ([ADR-0004](docs/adr/0004-signed-double-entry-minor-units.md)) | Property-based test: 1,000 random operation sequences keep every invariant |
 | History rewritten | Append-only tables (triggers block `UPDATE`/`DELETE`/`TRUNCATE`); corrections are reversals | `DatabaseGuardsIT` |
-| Events lost or phantom | Transactional outbox + `SKIP LOCKED` relay to Kafka, at least once ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consumes the real topic |
+| Events lost, phantom or out of order | Transactional outbox + single-publisher relay to Kafka, at least once, ordered per aggregate ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consumes the real topic |
 | Silent drift | Reconciliation job re-derives all invariants and exports a gauge that alerts | `ReconciliationIT` corrupts a balance and expects the alarm |
 | "Who moved this money?" | Every transaction records who initiated it and every hold who authorized and closed it; the domain cannot build one without an author ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT`; `MigrationUpgradeIT` upgrades a populated database |
 | Overload turns into a pile-up | Lock and statement timeouts answer `503 TEMPORARILY_UNAVAILABLE` fast; a retry with the same `Idempotency-Key` is safe | `BackPressureApiIT` |

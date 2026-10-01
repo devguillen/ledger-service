@@ -152,6 +152,54 @@ class OutboxRelayIT extends IntegrationTest {
     assertThat(sender.sentEventIds).containsExactly(authorized.toString(), captured.toString());
   }
 
+  /**
+   * With several replicas, a second relay must not publish while the first is mid-batch: it could
+   * send an aggregate's later event before the earlier one that the first relay still holds.
+   */
+  @Test
+  void aSecondRelayStandsDownWhileAnotherIsPublishing() throws Exception {
+    drain();
+    UUID aggregate = UUID.randomUUID();
+    UUID first = pendingEvent(aggregate, 1);
+    UUID second = pendingEvent(aggregate, 2);
+    var firstRelayIsSending = new java.util.concurrent.CountDownLatch(1);
+    var letFirstRelayFinish = new java.util.concurrent.CountDownLatch(1);
+    var sender = new ScriptedSender();
+    EventSender slowSender =
+        record -> {
+          firstRelayIsSending.countDown();
+          try {
+            letFirstRelayFinish.await(10, java.util.concurrent.TimeUnit.SECONDS);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          return sender.send(record);
+        };
+    // The first relay's batch holds only the first event, so the second event is free to claim.
+    var oneAtATime =
+        new OutboxProperties(
+            properties.topic(),
+            properties.partitions(),
+            properties.replicas(),
+            1,
+            properties.sendTimeout(),
+            properties.retention(),
+            properties.pollInterval());
+    var firstRelay =
+        new OutboxRelay(jdbc, transactions, slowSender, oneAtATime, json, backlog, clock);
+    var secondRelay = relayWith(sender);
+
+    var firstRun = java.util.concurrent.CompletableFuture.supplyAsync(firstRelay::relayBatch);
+    assertThat(firstRelayIsSending.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    int publishedMeanwhile = secondRelay.relayBatch();
+    letFirstRelayFinish.countDown();
+
+    assertThat(publishedMeanwhile).isZero();
+    assertThat(firstRun.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(1);
+    assertThat(secondRelay.relayBatch()).isEqualTo(1);
+    assertThat(sender.sentEventIds).containsExactly(first.toString(), second.toString());
+  }
+
   @Test
   void aSynchronousSendFailureStopsIssuingFurtherSends() {
     drain();

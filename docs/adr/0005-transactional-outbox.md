@@ -1,4 +1,4 @@
-# ADR-0005: Transactional outbox with a SKIP LOCKED relay
+# ADR-0005: Transactional outbox with a single-publisher relay
 
 - **Status:** Accepted
 - **Date:** 2026-09-25
@@ -16,9 +16,16 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
 - Use cases append events (`AccountOpened`, `TransactionPosted`, `HoldAuthorized`, `HoldCaptured`,
   `HoldVoided`, `HoldExpired`) to an `outbox_events` table **in the same transaction** as the
   business change.
-- A relay claims the oldest unpublished rows with
+- Every replica runs a relay, but **only one publishes at a time**. A batch starts with
+  `pg_try_advisory_xact_lock`; a relay that does not get the lock stands down until its next poll.
+  If the publishing replica dies, the lock goes with its connection and another takes over.
+  (Amended after code review round 3. Relays used to publish concurrently, separated only by
+  `SKIP LOCKED`, so one replica could deliver an aggregate's later event before the earlier one
+  that another replica still held.)
+- The relay claims the oldest unpublished rows with
   `ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED`, publishes them to the topic
-  `ledger.events.v1`, and marks the acknowledged ones published in one statement.
+  `ledger.events.v1`, and marks the acknowledged ones published in one statement. `SKIP LOCKED`
+  only matters during a rolling deploy from a version that did not take the advisory lock.
   - The producer is idempotent and uses `acks=all`.
   - It hands the whole batch to Kafka without waiting per event (pipelining), then collects
     acknowledgements against **one deadline for the batch**.
@@ -51,8 +58,8 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
 
 - **Delivery is at least once.** A crash between publish and mark causes a duplicate, so consumers
   deduplicate on `event-id`.
-- Several replicas can relay concurrently without double-sending in normal operation, thanks to
-  SKIP LOCKED.
+- Relay throughput is that of one publisher (pipelined batches of 100, up to 10 per run). That is
+  far above what the write path produces; the scale-out path is CDC, not more relays.
 - **Ordering:**
   - Events of one aggregate that are written under that aggregate's row lock are published in
     order.

@@ -109,10 +109,11 @@ Lock order is always **hold → accounts**, both for API calls and for the sweep
 sequenceDiagram
   participant UC as Use case (tx)
   participant DB as outbox_events
-  participant R as OutboxRelay (every 500 ms, each replica)
+  participant R as OutboxRelay (every 500 ms, one publisher at a time)
   participant K as Kafka
   UC->>DB: INSERT event (same transaction as the money change)
   loop up to 10 batches per run
+    R->>DB: pg_try_advisory_xact_lock (another replica holds it: stand down)
     R->>DB: SELECT unpublished ORDER BY seq LIMIT 100 FOR UPDATE SKIP LOCKED
     R->>K: send every event (key = aggregateId, headers event-id/event-type, envelope)
     Note over R,K: stop issuing sends at the first synchronous failure

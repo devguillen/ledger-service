@@ -16,7 +16,7 @@ fields (`initiatedBy`, `authorizedBy`, ...) that the public API hides from custo
 | Record key | the aggregate id (account, transaction or hold id) |
 | Headers | `event-id` (same as `eventId`), `event-type` (same as `eventType`) |
 | Delivery | **at least once**. A relay crash between send and mark re-sends events, so consumers must deduplicate by `eventId`. |
-| Ordering | **per aggregate**: events with the same key go to the same partition, in commit order. There is no order across aggregates. For example, a capture's `TransactionPosted` (keyed by the transaction) may arrive before or after its `HoldCaptured` (keyed by the hold). |
+| Ordering | **per aggregate**: events with the same key go to the same partition, in commit order. Only one replica publishes at a time (an advisory lock), so replicas cannot overtake each other. There is no order across aggregates. For example, a capture's `TransactionPosted` (keyed by the transaction) may arrive before or after its `HoldCaptured` (keyed by the hold). |
 | Latency | normally under a second (the relay polls every 500 ms). While Kafka is down, events wait in the outbox and the `ledger_outbox_pending` gauge grows; nothing is lost. |
 
 ## Envelope

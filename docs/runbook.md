@@ -85,8 +85,9 @@ not receiving events. No money is at risk, because events are durable in Postgre
      that aggregate stays blocked until you fix the cause.
 
    Never delete unpublished rows.
-4. Once Kafka recovers, the backlog drains on its own. Each replica publishes up to 10 batches of
-   100 events per run, and between runs it yields to the other jobs.
+4. Once Kafka recovers, the backlog drains on its own. One replica at a time publishes (an advisory
+   lock keeps per-aggregate order), up to 10 batches of 100 events per run, and between runs it
+   yields to the other jobs.
 
 ## Elevated 5xx
 
@@ -175,6 +176,6 @@ Every transaction records who initiated it, and every hold records who authorize
 
 - Migrations run on startup (Flyway) and are forward-only. Never edit a released `V*.sql`; add a
   new one.
-- Replicas can roll one at a time. All jobs are safe with several replicas: they use
-  `SKIP LOCKED`, are read-only, or are idempotent.
+- Replicas can roll one at a time. All jobs are safe with several replicas: the relay takes an
+  advisory lock, the sweeper uses `SKIP LOCKED`, and the others are read-only or idempotent.
 - Shutdown is graceful (up to 20 s) so in-flight requests finish. Readiness turns DOWN first.

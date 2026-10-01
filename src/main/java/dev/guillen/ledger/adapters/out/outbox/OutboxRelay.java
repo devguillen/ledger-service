@@ -28,16 +28,22 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Publishes committed outbox rows to Kafka in insertion order, at least once. Rows are claimed with
- * {@code FOR UPDATE SKIP LOCKED}, so several instances can relay concurrently without sending the
- * same row twice in normal operation. A failed send stops the batch so later events of the same
- * aggregate are not published ahead of it; the row is retried on the next run.
+ * Publishes committed outbox rows to Kafka in insertion order, at least once.
+ *
+ * <p>Every replica runs a relay, but only one publishes at a time: a batch starts by taking a
+ * transaction-scoped advisory lock, and a relay that does not get it stands down until its next
+ * poll. Two relays publishing at once could deliver an aggregate's later event before the earlier
+ * one that the other relay still holds. If the publishing replica dies, its lock goes with its
+ * connection and another replica takes over.
  */
 @Component
 public class OutboxRelay {
 
   private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
   private static final int MAX_ERROR_LENGTH = 1_000;
+
+  /** Advisory lock key that serializes relays across replicas ("LEDGEROB" in ASCII). */
+  private static final long RELAY_LOCK = 0x4C45_4447_4552_4F42L;
 
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
@@ -89,13 +95,25 @@ public class OutboxRelay {
     Integer published =
         transactions.execute(
             status -> {
-              int count = publish(claimBatch());
+              int count = isTheOnlyRelay() ? publish(claimBatch()) : 0;
               backlog.observed(countPending()); // sees this run's own updates
               return count;
             });
     return published == null ? 0 : published;
   }
 
+  /** Held until this batch's transaction ends, whether it commits, fails or the replica dies. */
+  private boolean isTheOnlyRelay() {
+    return jdbc.sql("SELECT pg_try_advisory_xact_lock(:key)")
+        .param("key", RELAY_LOCK)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /**
+   * {@code SKIP LOCKED} only matters while a replica of an older version, which does not take the
+   * advisory lock, is still relaying during a rolling deploy.
+   */
   private List<Row> claimBatch() {
     return jdbc.sql(
             """
