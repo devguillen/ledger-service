@@ -15,6 +15,7 @@ public record TransactionPosted(
     List<PostingData> postings,
     UUID reversesTransactionId,
     String description,
+    String initiatedBy,
     Instant occurredAt)
     implements DomainEvent {
 
@@ -30,6 +31,7 @@ public record TransactionPosted(
             .toList(),
         tx.reverses() == null ? null : tx.reverses().value(),
         tx.description(),
+        tx.initiatedBy().subject(),
         tx.createdAt());
   }
 

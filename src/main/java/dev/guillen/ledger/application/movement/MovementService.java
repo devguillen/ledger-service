@@ -58,7 +58,11 @@ public final class MovementService {
 
   /** Operator-only (enforced at the API edge): external money arrives in a customer account. */
   public IdempotentResult<TransactionDetails> deposit(
-      IdempotencyRequest request, AccountId target, Money money, String description) {
+      Caller caller,
+      IdempotencyRequest request,
+      AccountId target,
+      Money money,
+      String description) {
     AccountId settlement = money.currency().settlementAccountId();
     return record(
         request,
@@ -67,6 +71,7 @@ public final class MovementService {
         locked ->
             LedgerTransaction.deposit(
                 newTransactionId(),
+                caller.actor(),
                 require(locked, settlement),
                 require(locked, target),
                 money,
@@ -90,6 +95,7 @@ public final class MovementService {
           AccessPolicy.requireAccountAccess(caller, from);
           return LedgerTransaction.withdrawal(
               newTransactionId(),
+              caller.actor(),
               from,
               require(locked, settlement),
               money,
@@ -114,6 +120,7 @@ public final class MovementService {
           AccessPolicy.requireAccountAccess(caller, from);
           return LedgerTransaction.transfer(
               newTransactionId(),
+              caller.actor(),
               from,
               require(locked, destination),
               money,

@@ -1,5 +1,6 @@
 package dev.guillen.ledger.adapters.in.web;
 
+import dev.guillen.ledger.domain.Actor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -24,7 +25,8 @@ public final class JwtValidation {
 
   /**
    * Expiry and not-before, issuer, audience (the token must be meant for this service) and a usable
-   * subject: the subject becomes the account owner and the idempotency scope.
+   * subject: the subject becomes the account owner, the idempotency scope and the actor in the
+   * audit trail. {@code system} is reserved for the service's own jobs, so no token may claim it.
    */
   public static OAuth2TokenValidator<Jwt> validator(String issuer, Collection<String> audiences) {
     Objects.requireNonNull(issuer, "issuer");
@@ -46,6 +48,7 @@ public final class JwtValidation {
     return subject != null
         && !subject.isBlank()
         && subject.length() <= MAX_SUBJECT_LENGTH
-        && subject.chars().noneMatch(Character::isISOControl);
+        && subject.chars().noneMatch(Character::isISOControl)
+        && !subject.equals(Actor.SYSTEM.subject());
   }
 }

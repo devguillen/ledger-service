@@ -15,6 +15,7 @@ public final class HoldEvents {
         hold.currency(),
         hold.amount(),
         hold.expiresAt(),
+        hold.authorizedBy().subject(),
         hold.updatedAt());
   }
 
@@ -27,6 +28,7 @@ public final class HoldEvents {
         hold.amount(),
         hold.capturedAmount(),
         hold.captureTransactionId().value(),
+        hold.closedBy().subject(),
         hold.updatedAt());
   }
 
@@ -36,6 +38,7 @@ public final class HoldEvents {
         hold.accountId().value(),
         hold.currency(),
         hold.amount(),
+        hold.closedBy().subject(),
         hold.updatedAt());
   }
 

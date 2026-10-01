@@ -1,6 +1,7 @@
 package dev.guillen.ledger.application.hold;
 
 import dev.guillen.ledger.application.AccessPolicy;
+import dev.guillen.ledger.application.Caller;
 import dev.guillen.ledger.application.idempotency.IdempotencyRequest;
 import dev.guillen.ledger.application.idempotency.IdempotencyService;
 import dev.guillen.ledger.application.idempotency.IdempotentResult;
@@ -69,6 +70,7 @@ public final class HoldService {
   }
 
   public IdempotentResult<Hold> authorize(
+      Caller caller,
       IdempotencyRequest request,
       AccountId source,
       AccountId destination,
@@ -86,7 +88,14 @@ public final class HoldService {
                       .findById(destination)
                       .orElseThrow(() -> AccessPolicy.accountNotFound(destination.toString()));
               Hold hold =
-                  Hold.authorize(new HoldId(ids.next()), from, to, money, ttl, clock.instant());
+                  Hold.authorize(
+                      new HoldId(ids.next()),
+                      caller.actor(),
+                      from,
+                      to,
+                      money,
+                      ttl,
+                      clock.instant());
               accounts.saveBalances(List.of(from));
               holds.insert(hold);
               outbox.append(HoldEvents.authorized(hold));
@@ -96,7 +105,8 @@ public final class HoldService {
     return result;
   }
 
-  public IdempotentResult<Hold> capture(IdempotencyRequest request, HoldId id, long amount) {
+  public IdempotentResult<Hold> capture(
+      Caller caller, IdempotencyRequest request, HoldId id, long amount) {
     IdempotentResult<Hold> result =
         idempotent(
             request,
@@ -106,6 +116,7 @@ public final class HoldService {
                   accounts.lockAll(List.of(hold.accountId(), hold.destinationAccountId()));
               LedgerTransaction capture =
                   hold.capture(
+                      caller.actor(),
                       amount,
                       new TransactionId(ids.next()),
                       require(locked, hold.accountId()),
@@ -123,7 +134,7 @@ public final class HoldService {
     return result;
   }
 
-  public IdempotentResult<Hold> voidHold(IdempotencyRequest request, HoldId id) {
+  public IdempotentResult<Hold> voidHold(Caller caller, IdempotencyRequest request, HoldId id) {
     IdempotentResult<Hold> result =
         idempotent(
             request,
@@ -131,7 +142,7 @@ public final class HoldService {
               Hold hold = holds.lockById(id).orElseThrow(() -> notFound(id));
               Account source =
                   require(accounts.lockAll(List.of(hold.accountId())), hold.accountId());
-              hold.voidHold(source, clock.instant());
+              hold.voidHold(caller.actor(), source, clock.instant());
               accounts.saveBalances(List.of(source));
               holds.update(hold);
               outbox.append(HoldEvents.voided(hold));

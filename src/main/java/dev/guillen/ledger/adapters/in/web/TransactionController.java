@@ -32,8 +32,9 @@ class TransactionController {
 
   @GetMapping("/{id}")
   TransactionResponse get(@PathVariable UUID id, JwtAuthenticationToken authentication) {
+    Caller caller = Callers.from(authentication);
     return TransactionResponse.from(
-        transactions.get(Callers.from(authentication), new TransactionId(id)));
+        transactions.get(caller, new TransactionId(id)), caller.operator());
   }
 
   @PostMapping("/{id}/reversal")
@@ -46,9 +47,10 @@ class TransactionController {
     Caller caller = Callers.from(authentication);
     var result =
         transactions.reverse(
+            caller,
             idempotency.request(caller, idempotencyKey, http, body),
             new TransactionId(id),
             body.reason());
-    return MovementController.created(result);
+    return MovementController.created(result, caller);
   }
 }

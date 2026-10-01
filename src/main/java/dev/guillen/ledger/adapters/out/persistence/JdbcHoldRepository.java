@@ -6,6 +6,7 @@ import static dev.guillen.ledger.adapters.out.persistence.SqlTypes.timestamp;
 import static dev.guillen.ledger.adapters.out.persistence.SqlTypes.uuid;
 
 import dev.guillen.ledger.application.port.HoldRepository;
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.account.AccountId;
 import dev.guillen.ledger.domain.hold.Hold;
@@ -28,7 +29,7 @@ class JdbcHoldRepository implements HoldRepository {
   private static final String SELECT =
       """
       SELECT id, account_id, destination_account_id, currency, amount, status, expires_at,
-             captured_amount, capture_transaction_id, created_at, updated_at
+             captured_amount, capture_transaction_id, authorized_by, closed_by, created_at, updated_at
       FROM holds
       """;
 
@@ -43,9 +44,11 @@ class JdbcHoldRepository implements HoldRepository {
     jdbc.sql(
             """
             INSERT INTO holds (id, account_id, destination_account_id, currency, amount, status,
-                               expires_at, captured_amount, capture_transaction_id, created_at, updated_at)
+                               expires_at, captured_amount, capture_transaction_id, authorized_by,
+                               closed_by, created_at, updated_at)
             VALUES (:id, :accountId, :destinationId, :currency, :amount, :status,
-                    :expiresAt, :capturedAmount, :captureTxId, :createdAt, :updatedAt)
+                    :expiresAt, :capturedAmount, :captureTxId, :authorizedBy,
+                    :closedBy, :createdAt, :updatedAt)
             """)
         .param("id", hold.id().value())
         .param("accountId", hold.accountId().value())
@@ -56,6 +59,8 @@ class JdbcHoldRepository implements HoldRepository {
         .param("expiresAt", timestamp(hold.expiresAt()))
         .param("capturedAmount", hold.capturedAmount(), Types.BIGINT)
         .param("captureTxId", captureTransactionId(hold), Types.OTHER)
+        .param("authorizedBy", hold.authorizedBy().subject())
+        .param("closedBy", closedBy(hold), Types.VARCHAR)
         .param("createdAt", timestamp(hold.createdAt()))
         .param("updatedAt", timestamp(hold.updatedAt()))
         .update();
@@ -67,12 +72,13 @@ class JdbcHoldRepository implements HoldRepository {
             """
             UPDATE holds
             SET status = :status, captured_amount = :capturedAmount,
-                capture_transaction_id = :captureTxId, updated_at = :updatedAt
+                capture_transaction_id = :captureTxId, closed_by = :closedBy, updated_at = :updatedAt
             WHERE id = :id
             """)
         .param("status", hold.status().name())
         .param("capturedAmount", hold.capturedAmount(), Types.BIGINT)
         .param("captureTxId", captureTransactionId(hold), Types.OTHER)
+        .param("closedBy", closedBy(hold), Types.VARCHAR)
         .param("updatedAt", timestamp(hold.updatedAt()))
         .param("id", hold.id().value())
         .update();
@@ -114,8 +120,13 @@ class JdbcHoldRepository implements HoldRepository {
     return hold.captureTransactionId() == null ? null : hold.captureTransactionId().value();
   }
 
+  private static String closedBy(Hold hold) {
+    return hold.closedBy() == null ? null : hold.closedBy().subject();
+  }
+
   private static Hold map(ResultSet rs, int row) throws SQLException {
     UUID captureTx = uuid(rs, "capture_transaction_id");
+    String closedBy = rs.getString("closed_by");
     return Hold.restore(
         new HoldId(uuid(rs, "id")),
         new AccountId(uuid(rs, "account_id")),
@@ -126,6 +137,8 @@ class JdbcHoldRepository implements HoldRepository {
         instant(rs, "expires_at"),
         nullableLong(rs, "captured_amount"),
         captureTx == null ? null : new TransactionId(captureTx),
+        new Actor(rs.getString("authorized_by")),
+        closedBy == null ? null : new Actor(closedBy),
         instant(rs, "created_at"),
         instant(rs, "updated_at"));
   }

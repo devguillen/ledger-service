@@ -1,6 +1,7 @@
 package dev.guillen.ledger.domain.transaction;
 
 import static dev.guillen.ledger.domain.DomainAssertions.assertRejected;
+import static dev.guillen.ledger.domain.Fixtures.ACTOR;
 import static dev.guillen.ledger.domain.Fixtures.NOW;
 import static dev.guillen.ledger.domain.Fixtures.brl;
 import static dev.guillen.ledger.domain.Fixtures.customer;
@@ -8,7 +9,9 @@ import static dev.guillen.ledger.domain.Fixtures.settlement;
 import static dev.guillen.ledger.domain.Fixtures.txId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.account.Account;
@@ -25,7 +28,7 @@ class LedgerTransactionTest {
   void depositDebitsSettlementAndCreditsTheCustomer() {
     var id = txId();
 
-    var tx = LedgerTransaction.deposit(id, settlementBrl, alice, brl(250), "payroll", NOW);
+    var tx = LedgerTransaction.deposit(id, ACTOR, settlementBrl, alice, brl(250), "payroll", NOW);
 
     assertThat(tx.id()).isEqualTo(id);
     assertThat(tx.type()).isEqualTo(TransactionType.DEPOSIT);
@@ -40,14 +43,16 @@ class LedgerTransactionTest {
   @Test
   void depositTargetMustBeACustomerAccount() {
     assertRejected(
-        () -> LedgerTransaction.deposit(txId(), settlementBrl, settlementBrl, brl(1), null, NOW),
+        () ->
+            LedgerTransaction.deposit(
+                txId(), ACTOR, settlementBrl, settlementBrl, brl(1), null, NOW),
         ErrorCode.INVALID_ACCOUNT_TYPE);
   }
 
   @Test
   void depositSourceMustBeTheSystemSettlementAccount() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> LedgerTransaction.deposit(txId(), bob, alice, brl(1), null, NOW));
+        .isThrownBy(() -> LedgerTransaction.deposit(txId(), ACTOR, bob, alice, brl(1), null, NOW));
   }
 
   @Test
@@ -57,13 +62,13 @@ class LedgerTransactionTest {
     assertRejected(
         () ->
             LedgerTransaction.deposit(
-                txId(), settlement(CurrencyCode.USD), dollars, brl(1), null, NOW),
+                txId(), ACTOR, settlement(CurrencyCode.USD), dollars, brl(1), null, NOW),
         ErrorCode.CURRENCY_MISMATCH);
   }
 
   @Test
   void withdrawalDebitsTheCustomerAndCreditsSettlement() {
-    var tx = LedgerTransaction.withdrawal(txId(), alice, settlementBrl, brl(400), null, NOW);
+    var tx = LedgerTransaction.withdrawal(txId(), ACTOR, alice, settlementBrl, brl(400), null, NOW);
 
     assertThat(tx.type()).isEqualTo(TransactionType.WITHDRAWAL);
     assertThat(tx.postings())
@@ -73,13 +78,15 @@ class LedgerTransactionTest {
   @Test
   void withdrawalSourceMustBeACustomerAccount() {
     assertRejected(
-        () -> LedgerTransaction.withdrawal(txId(), settlementBrl, settlementBrl, brl(1), null, NOW),
+        () ->
+            LedgerTransaction.withdrawal(
+                txId(), ACTOR, settlementBrl, settlementBrl, brl(1), null, NOW),
         ErrorCode.INVALID_ACCOUNT_TYPE);
   }
 
   @Test
   void transferMovesMoneyBetweenCustomers() {
-    var tx = LedgerTransaction.transfer(txId(), alice, bob, brl(300), "rent", NOW);
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(300), "rent", NOW);
 
     assertThat(tx.type()).isEqualTo(TransactionType.TRANSFER);
     assertThat(tx.postings())
@@ -89,14 +96,14 @@ class LedgerTransactionTest {
   @Test
   void transferToSelfIsRejected() {
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, alice, brl(1), null, NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, alice, brl(1), null, NOW),
         ErrorCode.SAME_ACCOUNT);
   }
 
   @Test
   void transferToASystemAccountIsRejected() {
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, settlementBrl, brl(1), null, NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, settlementBrl, brl(1), null, NOW),
         ErrorCode.INVALID_ACCOUNT_TYPE);
   }
 
@@ -105,35 +112,37 @@ class LedgerTransactionTest {
     Account dollars = customer(CurrencyCode.USD, 0);
 
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, dollars, brl(1), null, NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, dollars, brl(1), null, NOW),
         ErrorCode.CURRENCY_MISMATCH);
   }
 
   @Test
   void descriptionLongerThan500CharactersIsRejected() {
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "x".repeat(501), NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), "x".repeat(501), NOW),
         ErrorCode.VALIDATION_FAILED);
   }
 
   @Test
   void descriptionsCannotContainControlCharacters() {
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "rent\u0000", NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), "rent\u0000", NOW),
         ErrorCode.VALIDATION_FAILED);
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "line\nbreak", NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), "line\nbreak", NOW),
         ErrorCode.VALIDATION_FAILED);
   }
 
   @Test
   void descriptionsMustBeWellFormedUnicode() {
     assertRejected(
-        () -> LedgerTransaction.transfer(txId(), alice, bob, brl(1), "rent \uD800", NOW),
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), "rent \uD800", NOW),
         ErrorCode.VALIDATION_FAILED);
 
     // A proper surrogate pair (an emoji) is fine.
-    assertThat(LedgerTransaction.transfer(txId(), alice, bob, brl(1), "rent 💸", NOW).description())
+    assertThat(
+            LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), "rent 💸", NOW)
+                .description())
         .isEqualTo("rent 💸");
   }
 
@@ -167,10 +176,10 @@ class LedgerTransactionTest {
 
   @Test
   void reversalNegatesEveryPostingAndPointsAtTheOriginal() {
-    var original = LedgerTransaction.transfer(txId(), alice, bob, brl(300), "rent", NOW);
+    var original = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(300), "rent", NOW);
     var reversalId = txId();
 
-    var reversal = original.reverse(reversalId, "duplicate charge", NOW.plusSeconds(60));
+    var reversal = original.reverse(reversalId, ACTOR, "duplicate charge", NOW.plusSeconds(60));
 
     assertThat(reversal.id()).isEqualTo(reversalId);
     assertThat(reversal.type()).isEqualTo(TransactionType.REVERSAL);
@@ -184,10 +193,11 @@ class LedgerTransactionTest {
   @Test
   void aReversalCannotBeReversed() {
     var reversal =
-        LedgerTransaction.transfer(txId(), alice, bob, brl(300), null, NOW)
-            .reverse(txId(), "r", NOW);
+        LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(300), null, NOW)
+            .reverse(txId(), ACTOR, "r", NOW);
 
-    assertRejected(() -> reversal.reverse(txId(), "again", NOW), ErrorCode.REVERSAL_NOT_ALLOWED);
+    assertRejected(
+        () -> reversal.reverse(txId(), ACTOR, "again", NOW), ErrorCode.REVERSAL_NOT_ALLOWED);
   }
 
   @Test
@@ -198,7 +208,14 @@ class LedgerTransactionTest {
         .isThrownBy(
             () ->
                 new LedgerTransaction(
-                    txId(), TransactionType.REVERSAL, CurrencyCode.BRL, postings, null, null, NOW));
+                    txId(),
+                    TransactionType.REVERSAL,
+                    CurrencyCode.BRL,
+                    postings,
+                    null,
+                    null,
+                    ACTOR,
+                    NOW));
     assertThatIllegalArgumentException()
         .isThrownBy(
             () ->
@@ -209,18 +226,44 @@ class LedgerTransactionTest {
                     postings,
                     null,
                     txId(),
+                    ACTOR,
                     NOW));
   }
 
   @Test
+  void everyTransactionRecordsWhoInitiatedIt() {
+    Actor operator = new Actor("operator-1");
+    Actor customer = new Actor("alice");
+
+    assertThat(
+            LedgerTransaction.deposit(txId(), operator, settlementBrl, alice, brl(1), null, NOW)
+                .initiatedBy())
+        .isEqualTo(operator);
+    assertThat(
+            LedgerTransaction.withdrawal(txId(), customer, alice, settlementBrl, brl(1), null, NOW)
+                .initiatedBy())
+        .isEqualTo(customer);
+    var transfer = LedgerTransaction.transfer(txId(), customer, alice, bob, brl(1), null, NOW);
+    assertThat(transfer.initiatedBy()).isEqualTo(customer);
+    // A reversal belongs to whoever reversed, not to whoever made the original.
+    assertThat(transfer.reverse(txId(), operator, "dup", NOW).initiatedBy()).isEqualTo(operator);
+  }
+
+  @Test
+  void aTransactionWithoutAnInitiatorIsRejected() {
+    assertThatNullPointerException()
+        .isThrownBy(() -> LedgerTransaction.transfer(txId(), null, alice, bob, brl(1), null, NOW));
+  }
+
+  @Test
   void exposesTheAccountsItTouches() {
-    var tx = LedgerTransaction.transfer(txId(), alice, bob, brl(1), null, NOW);
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), null, NOW);
 
     assertThat(tx.accountIds()).containsExactlyInAnyOrder(alice.id(), bob.id());
   }
 
   private LedgerTransaction newTx(List<Posting> postings) {
     return new LedgerTransaction(
-        txId(), TransactionType.TRANSFER, CurrencyCode.BRL, postings, null, null, NOW);
+        txId(), TransactionType.TRANSFER, CurrencyCode.BRL, postings, null, null, ACTOR, NOW);
   }
 }

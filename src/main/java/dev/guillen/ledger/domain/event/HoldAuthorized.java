@@ -11,6 +11,7 @@ public record HoldAuthorized(
     CurrencyCode currency,
     long amount,
     Instant expiresAt,
+    String authorizedBy,
     Instant occurredAt)
     implements DomainEvent {
 

@@ -43,11 +43,12 @@ class MovementController {
     Caller caller = Callers.from(authentication);
     var result =
         movements.deposit(
+            caller,
             idempotency.request(caller, idempotencyKey, http, body),
             new AccountId(body.accountId()),
             money(body.amount(), body.currency()),
             body.description());
-    return created(result);
+    return created(result, caller);
   }
 
   @PostMapping("/withdrawals")
@@ -64,7 +65,7 @@ class MovementController {
             new AccountId(body.accountId()),
             money(body.amount(), body.currency()),
             body.description());
-    return created(result);
+    return created(result, caller);
   }
 
   @PostMapping("/transfers")
@@ -82,14 +83,15 @@ class MovementController {
             new AccountId(body.destinationAccountId()),
             money(body.amount(), body.currency()),
             body.description());
-    return created(result);
+    return created(result, caller);
   }
 
-  static ResponseEntity<TransactionResponse> created(IdempotentResult<TransactionDetails> result) {
+  static ResponseEntity<TransactionResponse> created(
+      IdempotentResult<TransactionDetails> result, Caller caller) {
     return Idempotency.created(
         result,
         details -> URI.create("/v1/transactions/" + details.transaction().id()),
-        TransactionResponse::from);
+        details -> TransactionResponse.from(details, caller.operator()));
   }
 
   private static Money money(long amount, String currency) {

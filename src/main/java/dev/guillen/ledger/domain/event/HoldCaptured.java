@@ -12,6 +12,7 @@ public record HoldCaptured(
     long amount,
     long capturedAmount,
     UUID captureTransactionId,
+    String capturedBy,
     Instant occurredAt)
     implements DomainEvent {
 

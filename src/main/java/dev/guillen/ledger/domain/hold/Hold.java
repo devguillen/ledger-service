@@ -1,5 +1,6 @@
 package dev.guillen.ledger.domain.hold;
 
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.LedgerException;
@@ -15,7 +16,7 @@ import java.util.Objects;
 /**
  * A two-phase reservation of funds: authorized now, then captured (fully or partially), voided, or
  * expired. While {@link HoldStatus#ACTIVE} its amount counts towards the source account's held
- * amount.
+ * amount. It remembers who authorized it and who closed it (the system, for an expiry).
  */
 public final class Hold {
 
@@ -28,10 +29,12 @@ public final class Hold {
   private final CurrencyCode currency;
   private final long amount;
   private final Instant expiresAt;
+  private final Actor authorizedBy;
   private final Instant createdAt;
   private HoldStatus status;
   private Long capturedAmount;
   private TransactionId captureTransactionId;
+  private Actor closedBy;
   private Instant updatedAt;
 
   private Hold(
@@ -44,6 +47,8 @@ public final class Hold {
       Instant expiresAt,
       Long capturedAmount,
       TransactionId captureTransactionId,
+      Actor authorizedBy,
+      Actor closedBy,
       Instant createdAt,
       Instant updatedAt) {
     this.id = Objects.requireNonNull(id, "id");
@@ -56,12 +61,25 @@ public final class Hold {
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
     this.capturedAmount = capturedAmount;
     this.captureTransactionId = captureTransactionId;
+    this.authorizedBy = Objects.requireNonNull(authorizedBy, "authorizedBy");
+    this.closedBy = closedBy;
     this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
+    if ((status == HoldStatus.ACTIVE) != (closedBy == null)) {
+      throw new IllegalArgumentException(
+          "Hold " + id + " is " + status + " but closedBy is " + closedBy);
+    }
   }
 
   public static Hold authorize(
-      HoldId id, Account source, Account destination, Money money, Duration ttl, Instant now) {
+      HoldId id,
+      Actor authorizedBy,
+      Account source,
+      Account destination,
+      Money money,
+      Duration ttl,
+      Instant now) {
+    Objects.requireNonNull(authorizedBy, "authorizedBy");
     if (ttl.compareTo(MIN_TTL) < 0 || ttl.compareTo(MAX_TTL) > 0) {
       throw new LedgerException(
           ErrorCode.VALIDATION_FAILED, "Hold time-to-live must be between 60 seconds and 7 days");
@@ -90,6 +108,8 @@ public final class Hold {
         now.plus(ttl),
         null,
         null,
+        authorizedBy,
+        null,
         now,
         now);
   }
@@ -104,6 +124,8 @@ public final class Hold {
       Instant expiresAt,
       Long capturedAmount,
       TransactionId captureTransactionId,
+      Actor authorizedBy,
+      Actor closedBy,
       Instant createdAt,
       Instant updatedAt) {
     return new Hold(
@@ -116,6 +138,8 @@ public final class Hold {
         expiresAt,
         capturedAmount,
         captureTransactionId,
+        authorizedBy,
+        closedBy,
         createdAt,
         updatedAt);
   }
@@ -125,6 +149,7 @@ public final class Hold {
    * the destination. The caller must post that transaction in the same unit of work.
    */
   public LedgerTransaction capture(
+      Actor capturedBy,
       long captureAmount,
       TransactionId transactionId,
       Account source,
@@ -146,35 +171,46 @@ public final class Hold {
     }
     LedgerTransaction transaction =
         LedgerTransaction.holdCapture(
-            transactionId, source, destination, new Money(captureAmount, currency), id, now);
+            transactionId,
+            capturedBy,
+            source,
+            destination,
+            new Money(captureAmount, currency),
+            id,
+            now);
     source.releaseHold(amount);
-    status = HoldStatus.CAPTURED;
+    close(HoldStatus.CAPTURED, capturedBy, now);
     capturedAmount = captureAmount;
     captureTransactionId = transactionId;
-    updatedAt = now;
     return transaction;
   }
 
-  public void voidHold(Account source, Instant now) {
+  public void voidHold(Actor voidedBy, Account source, Instant now) {
+    Objects.requireNonNull(voidedBy, "voidedBy");
     requireSource(source);
     requireOpen(now);
     source.releaseHold(amount);
-    status = HoldStatus.VOIDED;
-    updatedAt = now;
+    close(HoldStatus.VOIDED, voidedBy, now);
   }
 
+  /** Expiry is the service's own decision, so it is recorded as {@link Actor#SYSTEM}. */
   public void expire(Account source, Instant now) {
     requireSource(source);
     if (status != HoldStatus.ACTIVE || !isExpiredAt(now)) {
       throw new IllegalStateException("Hold " + id + " is not due for expiry at " + now);
     }
     source.releaseHold(amount);
-    status = HoldStatus.EXPIRED;
-    updatedAt = now;
+    close(HoldStatus.EXPIRED, Actor.SYSTEM, now);
   }
 
   public boolean isExpiredAt(Instant now) {
     return !now.isBefore(expiresAt);
+  }
+
+  private void close(HoldStatus finalStatus, Actor by, Instant now) {
+    status = finalStatus;
+    closedBy = by;
+    updatedAt = now;
   }
 
   private void requireSource(Account source) {
@@ -231,6 +267,15 @@ public final class Hold {
 
   public TransactionId captureTransactionId() {
     return captureTransactionId;
+  }
+
+  public Actor authorizedBy() {
+    return authorizedBy;
+  }
+
+  /** Who captured, voided or (as {@link Actor#SYSTEM}) expired the hold; null while active. */
+  public Actor closedBy() {
+    return closedBy;
   }
 
   public Instant createdAt() {

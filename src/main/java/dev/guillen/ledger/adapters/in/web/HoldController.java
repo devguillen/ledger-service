@@ -48,6 +48,7 @@ class HoldController {
     Caller caller = Callers.from(authentication);
     var result =
         holds.authorize(
+            caller,
             idempotency.request(caller, idempotencyKey, http, body),
             new AccountId(body.accountId()),
             new AccountId(body.destinationAccountId()),
@@ -74,7 +75,10 @@ class HoldController {
     Caller caller = Callers.from(authentication);
     var result =
         holds.capture(
-            idempotency.request(caller, idempotencyKey, http, body), new HoldId(id), body.amount());
+            caller,
+            idempotency.request(caller, idempotencyKey, http, body),
+            new HoldId(id),
+            body.amount());
     return Idempotency.ok(result, HoldResponse::from);
   }
 
@@ -86,7 +90,8 @@ class HoldController {
       HttpServletRequest http) {
     Caller caller = Callers.from(authentication);
     var result =
-        holds.voidHold(idempotency.request(caller, idempotencyKey, http, null), new HoldId(id));
+        holds.voidHold(
+            caller, idempotency.request(caller, idempotencyKey, http, null), new HoldId(id));
     return Idempotency.ok(result, HoldResponse::from);
   }
 }

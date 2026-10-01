@@ -1,5 +1,6 @@
 package dev.guillen.ledger.domain.transaction;
 
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.LedgerException;
@@ -17,7 +18,7 @@ import java.util.Set;
 
 /**
  * An immutable, balanced set of postings. Every transaction sums to exactly zero, so money is only
- * ever moved, never created or destroyed.
+ * ever moved, never created or destroyed. {@code initiatedBy} records who caused it (audit trail).
  */
 public record LedgerTransaction(
     TransactionId id,
@@ -26,6 +27,7 @@ public record LedgerTransaction(
     List<Posting> postings,
     String description,
     TransactionId reverses,
+    Actor initiatedBy,
     Instant createdAt) {
 
   public static final int MAX_DESCRIPTION_LENGTH = 500;
@@ -34,6 +36,7 @@ public record LedgerTransaction(
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(currency, "currency");
+    Objects.requireNonNull(initiatedBy, "initiatedBy");
     Objects.requireNonNull(createdAt, "createdAt");
     postings = List.copyOf(postings);
     if (postings.size() < 2) {
@@ -68,6 +71,7 @@ public record LedgerTransaction(
 
   public static LedgerTransaction deposit(
       TransactionId id,
+      Actor initiatedBy,
       Account settlement,
       Account target,
       Money money,
@@ -76,11 +80,13 @@ public record LedgerTransaction(
     requireSettlement(settlement);
     requireCustomer(target);
     requireCurrency(money, settlement, target);
-    return movement(id, TransactionType.DEPOSIT, settlement, target, money, description, now);
+    return movement(
+        id, TransactionType.DEPOSIT, initiatedBy, settlement, target, money, description, now);
   }
 
   public static LedgerTransaction withdrawal(
       TransactionId id,
+      Actor initiatedBy,
       Account source,
       Account settlement,
       Money money,
@@ -89,11 +95,13 @@ public record LedgerTransaction(
     requireSettlement(settlement);
     requireCustomer(source);
     requireCurrency(money, source, settlement);
-    return movement(id, TransactionType.WITHDRAWAL, source, settlement, money, description, now);
+    return movement(
+        id, TransactionType.WITHDRAWAL, initiatedBy, source, settlement, money, description, now);
   }
 
   public static LedgerTransaction transfer(
       TransactionId id,
+      Actor initiatedBy,
       Account source,
       Account destination,
       Money money,
@@ -105,11 +113,13 @@ public record LedgerTransaction(
     requireCustomer(source);
     requireCustomer(destination);
     requireCurrency(money, source, destination);
-    return movement(id, TransactionType.TRANSFER, source, destination, money, description, now);
+    return movement(
+        id, TransactionType.TRANSFER, initiatedBy, source, destination, money, description, now);
   }
 
   public static LedgerTransaction holdCapture(
       TransactionId id,
+      Actor initiatedBy,
       Account source,
       Account destination,
       Money money,
@@ -119,6 +129,7 @@ public record LedgerTransaction(
     return movement(
         id,
         TransactionType.HOLD_CAPTURE,
+        initiatedBy,
         source,
         destination,
         money,
@@ -127,7 +138,8 @@ public record LedgerTransaction(
   }
 
   /** Builds the compensating transaction that undoes this one. */
-  public LedgerTransaction reverse(TransactionId reversalId, String reason, Instant now) {
+  public LedgerTransaction reverse(
+      TransactionId reversalId, Actor reversedBy, String reason, Instant now) {
     if (type == TransactionType.REVERSAL) {
       throw new LedgerException(
           ErrorCode.REVERSAL_NOT_ALLOWED, "Transaction " + id + " is itself a reversal");
@@ -135,7 +147,7 @@ public record LedgerTransaction(
     List<Posting> negated =
         postings.stream().map(p -> new Posting(p.accountId(), -p.amount())).toList();
     return new LedgerTransaction(
-        reversalId, TransactionType.REVERSAL, currency, negated, reason, id, now);
+        reversalId, TransactionType.REVERSAL, currency, negated, reason, id, reversedBy, now);
   }
 
   /** No control characters and no unpaired UTF-16 surrogates (which cannot round-trip as UTF-8). */
@@ -154,6 +166,7 @@ public record LedgerTransaction(
   private static LedgerTransaction movement(
       TransactionId id,
       TransactionType type,
+      Actor initiatedBy,
       Account from,
       Account to,
       Money money,
@@ -166,6 +179,7 @@ public record LedgerTransaction(
         List.of(new Posting(from.id(), -money.amount()), new Posting(to.id(), money.amount())),
         description,
         null,
+        initiatedBy,
         now);
   }
 

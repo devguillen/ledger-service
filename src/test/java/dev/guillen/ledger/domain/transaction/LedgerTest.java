@@ -1,6 +1,7 @@
 package dev.guillen.ledger.domain.transaction;
 
 import static dev.guillen.ledger.domain.DomainAssertions.assertRejected;
+import static dev.guillen.ledger.domain.Fixtures.ACTOR;
 import static dev.guillen.ledger.domain.Fixtures.NOW;
 import static dev.guillen.ledger.domain.Fixtures.brl;
 import static dev.guillen.ledger.domain.Fixtures.customer;
@@ -24,7 +25,7 @@ class LedgerTest {
   void postingAppliesEveryPostingAndReportsRunningBalances() {
     Account alice = customer(CurrencyCode.BRL, 1_000);
     Account bob = customer("bob", CurrencyCode.BRL, 50, 0);
-    var tx = LedgerTransaction.transfer(txId(), alice, bob, brl(300), null, NOW);
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(300), null, NOW);
 
     List<Entry> entries = Ledger.post(tx, byId(alice, bob));
 
@@ -38,7 +39,7 @@ class LedgerTest {
   void overdraftIsRejected() {
     Account alice = customer(CurrencyCode.BRL, 100);
     Account bob = customer("bob", CurrencyCode.BRL, 0, 0);
-    var tx = LedgerTransaction.transfer(txId(), alice, bob, brl(150), null, NOW);
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(150), null, NOW);
 
     assertRejected(() -> Ledger.post(tx, byId(alice, bob)), ErrorCode.INSUFFICIENT_FUNDS);
   }
@@ -57,6 +58,7 @@ class LedgerTest {
             List.of(new Posting(bob.id(), 150), new Posting(alice.id(), -150)),
             null,
             null,
+            ACTOR,
             NOW);
 
     assertRejected(() -> Ledger.post(tx, byId(alice, bob)), ErrorCode.INSUFFICIENT_FUNDS);
@@ -68,7 +70,7 @@ class LedgerTest {
   void heldFundsCannotBeSpent() {
     Account alice = customer("alice", CurrencyCode.BRL, 100, 60);
     Account bob = customer("bob", CurrencyCode.BRL, 0, 0);
-    var tx = LedgerTransaction.transfer(txId(), alice, bob, brl(50), null, NOW);
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(50), null, NOW);
 
     assertRejected(() -> Ledger.post(tx, byId(alice, bob)), ErrorCode.INSUFFICIENT_FUNDS);
   }
@@ -77,7 +79,7 @@ class LedgerTest {
   void settlementAccountGoesNegativeOnDeposit() {
     Account settlement = settlement(CurrencyCode.BRL);
     Account alice = customer(CurrencyCode.BRL, 0);
-    var tx = LedgerTransaction.deposit(txId(), settlement, alice, brl(500), null, NOW);
+    var tx = LedgerTransaction.deposit(txId(), ACTOR, settlement, alice, brl(500), null, NOW);
 
     Ledger.post(tx, byId(settlement, alice));
 
@@ -89,7 +91,7 @@ class LedgerTest {
   void everyPostedAccountMustBeProvided() {
     Account alice = customer(CurrencyCode.BRL, 1_000);
     Account bob = customer("bob", CurrencyCode.BRL, 0, 0);
-    var tx = LedgerTransaction.transfer(txId(), alice, bob, brl(1), null, NOW);
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), null, NOW);
 
     assertThatIllegalStateException().isThrownBy(() -> Ledger.post(tx, byId(alice)));
   }
@@ -106,6 +108,7 @@ class LedgerTest {
             List.of(new Posting(alice.id(), -1), new Posting(dollars.id(), 1)),
             null,
             null,
+            ACTOR,
             NOW);
 
     assertRejected(() -> Ledger.post(tx, byId(alice, dollars)), ErrorCode.CURRENCY_MISMATCH);
@@ -116,7 +119,7 @@ class LedgerTest {
   void overflowAbortsBeforeAnyAccountChanges() {
     Account settlement = settlement(CurrencyCode.BRL);
     Account rich = customer(CurrencyCode.BRL, Long.MAX_VALUE - 10);
-    var tx = LedgerTransaction.deposit(txId(), settlement, rich, brl(100), null, NOW);
+    var tx = LedgerTransaction.deposit(txId(), ACTOR, settlement, rich, brl(100), null, NOW);
 
     assertThatExceptionOfType(ArithmeticException.class)
         .isThrownBy(() -> Ledger.post(tx, byId(settlement, rich)));

@@ -10,6 +10,7 @@ import java.util.UUID;
 public final class Fixtures {
 
   public static final Instant NOW = Instant.parse("2026-01-01T12:00:00Z");
+  public static final Actor ACTOR = new Actor("tester");
 
   private Fixtures() {}
 

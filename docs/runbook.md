@@ -149,6 +149,28 @@ A rise in 503s is therefore the first symptom of contention.
 4. Clients are never blocked by a late sweeper. After the deadline, capture and void already answer
    `HOLD_EXPIRED`; only available funds lag.
 
+## Audit: who did what
+
+Every transaction records who initiated it, and every hold records who authorized and who closed it
+(ADR-0007). The value is the JWT subject; `system` means the service itself (hold expiry), and
+`unknown` marks rows written before the audit trail existed.
+
+- Everything one operator did in a time window (served by an index):
+  ```sql
+  SELECT id, type, currency, created_at FROM ledger_transactions
+  WHERE initiated_by = '<subject>' AND created_at >= '<from>' AND created_at < '<to>'
+  ORDER BY created_at;
+  ```
+- Who touched one account, newest first:
+  ```sql
+  SELECT t.created_at, t.type, p.amount, t.initiated_by, t.id
+  FROM postings p JOIN ledger_transactions t ON t.id = p.transaction_id
+  WHERE p.account_id = '<account id>'
+  ORDER BY p.seq DESC LIMIT 50;
+  ```
+- The life of one hold: `SELECT status, authorized_by, closed_by, created_at, updated_at FROM holds
+  WHERE id = '<hold id>';`
+
 ## Deploying
 
 - Migrations run on startup (Flyway) and are forward-only. Never edit a released `V*.sql`; add a

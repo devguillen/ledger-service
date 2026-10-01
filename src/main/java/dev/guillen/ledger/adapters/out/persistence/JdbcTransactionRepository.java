@@ -6,6 +6,7 @@ import static dev.guillen.ledger.adapters.out.persistence.SqlTypes.uuid;
 
 import dev.guillen.ledger.application.account.StatementEntry;
 import dev.guillen.ledger.application.port.TransactionRepository;
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.LedgerException;
@@ -48,6 +49,7 @@ class JdbcTransactionRepository implements TransactionRepository {
     params.put("currency", tx.currency().name());
     params.put("description", tx.description());
     params.put("reverses", tx.reverses() == null ? null : tx.reverses().value());
+    params.put("initiatedBy", tx.initiatedBy().subject());
     params.put("createdAt", timestamp(tx.createdAt()));
     StringJoiner rows = new StringJoiner(", ");
     for (int i = 0; i < entries.size(); i++) {
@@ -64,8 +66,9 @@ class JdbcTransactionRepository implements TransactionRepository {
               """
               WITH tx AS (
                 INSERT INTO ledger_transactions
-                  (id, type, currency, description, reverses_transaction_id, created_at)
-                VALUES (:id, :type, :currency, :description, CAST(:reverses AS uuid), :createdAt)
+                  (id, type, currency, description, reverses_transaction_id, initiated_by, created_at)
+                VALUES (:id, :type, :currency, :description, CAST(:reverses AS uuid), :initiatedBy,
+                        :createdAt)
                 RETURNING id, created_at
               )
               INSERT INTO postings (transaction_id, account_id, amount, balance_after, created_at)
@@ -97,7 +100,7 @@ class JdbcTransactionRepository implements TransactionRepository {
             .list();
     return jdbc.sql(
             """
-            SELECT id, type, currency, description, reverses_transaction_id, created_at
+            SELECT id, type, currency, description, reverses_transaction_id, initiated_by, created_at
             FROM ledger_transactions WHERE id = :id
             """)
         .param("id", id.value())
@@ -111,6 +114,7 @@ class JdbcTransactionRepository implements TransactionRepository {
                   postings,
                   rs.getString("description"),
                   reverses == null ? null : new TransactionId(reverses),
+                  new Actor(rs.getString("initiated_by")),
                   instant(rs, "created_at"));
             })
         .optional();

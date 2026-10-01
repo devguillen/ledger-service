@@ -4,6 +4,7 @@ import dev.guillen.ledger.domain.hold.Hold;
 import java.time.Instant;
 import java.util.UUID;
 
+/** {@code closedBy} is whoever captured or voided the hold, {@code system} for an expiry. */
 public record HoldResponse(
     UUID id,
     UUID accountId,
@@ -14,6 +15,8 @@ public record HoldResponse(
     Instant expiresAt,
     Long capturedAmount,
     UUID captureTransactionId,
+    String authorizedBy,
+    String closedBy,
     Instant createdAt,
     Instant updatedAt) {
 
@@ -28,6 +31,8 @@ public record HoldResponse(
         hold.expiresAt(),
         hold.capturedAmount(),
         hold.captureTransactionId() == null ? null : hold.captureTransactionId().value(),
+        hold.authorizedBy().subject(),
+        hold.closedBy() == null ? null : hold.closedBy().subject(),
         hold.createdAt(),
         hold.updatedAt());
   }

@@ -1,6 +1,7 @@
 package dev.guillen.ledger.persistence;
 
 import static dev.guillen.ledger.domain.DomainAssertions.assertRejected;
+import static dev.guillen.ledger.domain.Fixtures.ACTOR;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.guillen.ledger.application.account.StatementEntry;
@@ -9,6 +10,7 @@ import dev.guillen.ledger.application.port.HoldRepository;
 import dev.guillen.ledger.application.port.IdGenerator;
 import dev.guillen.ledger.application.port.TransactionRepository;
 import dev.guillen.ledger.application.port.TransactionRunner;
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.Money;
@@ -219,8 +221,11 @@ class JdbcRepositoriesIT extends IntegrationTest {
               assertThat(found.amount()).isEqualTo(400);
               assertThat(found.expiresAt()).isEqualTo(hold.expiresAt());
               assertThat(found.destinationAccountId()).isEqualTo(merchant.id());
+              assertThat(found.authorizedBy()).isEqualTo(ACTOR);
+              assertThat(found.closedBy()).isNull();
             });
 
+    Actor capturer = new Actor("capturer");
     runner.inTransaction(
         () -> {
           Hold locked = holds.lockById(hold.id()).orElseThrow();
@@ -228,7 +233,12 @@ class JdbcRepositoriesIT extends IntegrationTest {
           TransactionId captureId = txId();
           LedgerTransaction capture =
               locked.capture(
-                  150, captureId, locks.get(payer.id()), locks.get(merchant.id()), clock.instant());
+                  capturer,
+                  150,
+                  captureId,
+                  locks.get(payer.id()),
+                  locks.get(merchant.id()),
+                  clock.instant());
           var entries = Ledger.post(capture, locks);
           accounts.saveBalances(locks.values());
           transactions.insert(capture, entries);
@@ -240,6 +250,10 @@ class JdbcRepositoriesIT extends IntegrationTest {
     assertThat(captured.status()).isEqualTo(HoldStatus.CAPTURED);
     assertThat(captured.capturedAmount()).isEqualTo(150);
     assertThat(captured.captureTransactionId()).isNotNull();
+    assertThat(captured.authorizedBy()).isEqualTo(ACTOR);
+    assertThat(captured.closedBy()).isEqualTo(capturer);
+    assertThat(transactions.findById(captured.captureTransactionId()).orElseThrow().initiatedBy())
+        .isEqualTo(capturer);
     assertThat(accounts.findById(payer.id()).orElseThrow().heldAmount()).isZero();
     assertThat(holds.findById(new HoldId(UUID.randomUUID()))).isEmpty();
   }
@@ -294,6 +308,7 @@ class JdbcRepositoriesIT extends IntegrationTest {
           LedgerTransaction tx =
               LedgerTransaction.deposit(
                   txId(),
+                  ACTOR,
                   locked.get(BRL_SETTLEMENT),
                   locked.get(account.id()),
                   new Money(amount, CurrencyCode.BRL),
@@ -308,7 +323,8 @@ class JdbcRepositoriesIT extends IntegrationTest {
     return runner.inTransaction(
         () -> {
           Map<AccountId, Account> locked = accounts.lockAll(original.accountIds());
-          LedgerTransaction reversal = original.reverse(txId(), "test reversal", clock.instant());
+          LedgerTransaction reversal =
+              original.reverse(txId(), ACTOR, "test reversal", clock.instant());
           post(reversal, locked);
           return reversal;
         });
@@ -321,6 +337,7 @@ class JdbcRepositoriesIT extends IntegrationTest {
           Hold hold =
               Hold.authorize(
                   new HoldId(ids.next()),
+                  ACTOR,
                   locked.get(payer.id()),
                   locked.get(merchant.id()),
                   new Money(amount, CurrencyCode.BRL),

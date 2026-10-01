@@ -5,7 +5,12 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record HoldVoided(
-    UUID holdId, UUID accountId, CurrencyCode currency, long amount, Instant occurredAt)
+    UUID holdId,
+    UUID accountId,
+    CurrencyCode currency,
+    long amount,
+    String voidedBy,
+    Instant occurredAt)
     implements DomainEvent {
 
   @Override

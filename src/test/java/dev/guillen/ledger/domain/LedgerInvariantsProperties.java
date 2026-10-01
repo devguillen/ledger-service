@@ -1,5 +1,6 @@
 package dev.guillen.ledger.domain;
 
+import static dev.guillen.ledger.domain.Fixtures.ACTOR;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.guillen.ledger.domain.account.Account;
@@ -114,19 +115,26 @@ class LedgerInvariantsProperties {
         case Deposit(int i, long amount) ->
             post(
                 LedgerTransaction.deposit(
-                    newTxId(), settlement, customers.get(i), money(amount), null, now));
+                    newTxId(), ACTOR, settlement, customers.get(i), money(amount), null, now));
         case Withdraw(int i, long amount) ->
             post(
                 LedgerTransaction.withdrawal(
-                    newTxId(), customers.get(i), settlement, money(amount), null, now));
+                    newTxId(), ACTOR, customers.get(i), settlement, money(amount), null, now));
         case Transfer(int from, int to, long amount) ->
             post(
                 LedgerTransaction.transfer(
-                    newTxId(), customers.get(from), customers.get(to), money(amount), null, now));
+                    newTxId(),
+                    ACTOR,
+                    customers.get(from),
+                    customers.get(to),
+                    money(amount),
+                    null,
+                    now));
         case Authorize(int from, int to, long amount) ->
             holds.add(
                 Hold.authorize(
                     new HoldId(UUID.randomUUID()),
+                    ACTOR,
                     customers.get(from),
                     customers.get(to),
                     money(amount),
@@ -137,6 +145,7 @@ class LedgerInvariantsProperties {
             Hold hold = holds.get(index % holds.size());
             post(
                 hold.capture(
+                    ACTOR,
                     amount,
                     newTxId(),
                     accounts.get(hold.accountId()),
@@ -147,7 +156,7 @@ class LedgerInvariantsProperties {
         case VoidHold(int index) -> {
           if (!holds.isEmpty()) {
             Hold hold = holds.get(index % holds.size());
-            hold.voidHold(accounts.get(hold.accountId()), now);
+            hold.voidHold(ACTOR, accounts.get(hold.accountId()), now);
           }
         }
         case Reverse(int index) -> {
@@ -156,7 +165,7 @@ class LedgerInvariantsProperties {
             if (reversed.contains(original.id())) {
               throw new LedgerException(ErrorCode.TRANSACTION_ALREADY_REVERSED, "already reversed");
             }
-            post(original.reverse(newTxId(), "property test", now));
+            post(original.reverse(newTxId(), ACTOR, "property test", now));
             reversed.add(original.id());
           }
         }

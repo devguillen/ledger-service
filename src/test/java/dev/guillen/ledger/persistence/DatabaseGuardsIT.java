@@ -142,6 +142,19 @@ class DatabaseGuardsIT extends IntegrationTest {
         .hasMessageContaining("ledger_transactions_reversed_once");
   }
 
+  @Test
+  void aClosedHoldRecordsWhoClosedItAndAnActiveOneDoesNot() {
+    UUID payer = newCustomer("BRL");
+    UUID merchant = newCustomer("BRL");
+
+    assertThatThrownBy(() -> insertHold(payer, merchant, "VOIDED", null))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("closed_holds_record_who_closed_them");
+    assertThatThrownBy(() -> insertHold(payer, merchant, "ACTIVE", "ops"))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("closed_holds_record_who_closed_them");
+  }
+
   private void assertAppendOnly(String sql, UUID param) {
     var statement = jdbc.sql(sql);
     if (param != null) {
@@ -198,9 +211,20 @@ class DatabaseGuardsIT extends IntegrationTest {
 
   private void insertTransaction(UUID id, String type, String currency, UUID reverses) {
     jdbc.sql(
-            "INSERT INTO ledger_transactions (id, type, currency, reverses_transaction_id, created_at) "
-                + "VALUES (?, ?, ?, ?, ?)")
+            "INSERT INTO ledger_transactions"
+                + " (id, type, currency, reverses_transaction_id, initiated_by, created_at)"
+                + " VALUES (?, ?, ?, ?, 'tester', ?)")
         .params(id, type, currency, reverses, Timestamp.from(Instant.now()))
+        .update();
+  }
+
+  private void insertHold(UUID account, UUID destination, String status, String closedBy) {
+    Timestamp now = Timestamp.from(Instant.now());
+    jdbc.sql(
+            "INSERT INTO holds (id, account_id, destination_account_id, currency, amount, status,"
+                + " expires_at, authorized_by, closed_by, created_at, updated_at)"
+                + " VALUES (?, ?, ?, 'BRL', 100, ?, ?, 'ops', ?, ?, ?)")
+        .params(UUID.randomUUID(), account, destination, status, now, closedBy, now, now)
         .update();
   }
 

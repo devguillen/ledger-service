@@ -70,7 +70,7 @@ public final class TransactionService {
    * sees the first.
    */
   public IdempotentResult<TransactionDetails> reverse(
-      IdempotencyRequest request, TransactionId id, String reason) {
+      Caller caller, IdempotencyRequest request, TransactionId id, String reason) {
     IdempotentResult<TransactionDetails> result =
         runner.inTransaction(
             () ->
@@ -81,7 +81,11 @@ public final class TransactionService {
                       LedgerTransaction original =
                           transactions.findById(id).orElseThrow(() -> notFound(id));
                       LedgerTransaction reversal =
-                          original.reverse(new TransactionId(ids.next()), reason, clock.instant());
+                          original.reverse(
+                              new TransactionId(ids.next()),
+                              caller.actor(),
+                              reason,
+                              clock.instant());
                       Map<AccountId, Account> locked = accounts.lockAll(original.accountIds());
                       if (transactions.findReversalOf(id).isPresent()) {
                         throw new LedgerException(

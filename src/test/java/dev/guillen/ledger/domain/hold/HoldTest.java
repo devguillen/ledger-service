@@ -1,6 +1,7 @@
 package dev.guillen.ledger.domain.hold;
 
 import static dev.guillen.ledger.domain.DomainAssertions.assertRejected;
+import static dev.guillen.ledger.domain.Fixtures.ACTOR;
 import static dev.guillen.ledger.domain.Fixtures.NOW;
 import static dev.guillen.ledger.domain.Fixtures.brl;
 import static dev.guillen.ledger.domain.Fixtures.customer;
@@ -9,7 +10,9 @@ import static dev.guillen.ledger.domain.Fixtures.txId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.account.Account;
@@ -33,7 +36,7 @@ class HoldTest {
   void authorizingReservesFundsWithoutMovingThem() {
     var id = holdId();
 
-    Hold hold = Hold.authorize(id, payer, merchant, brl(4_000), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(id, ACTOR, payer, merchant, brl(4_000), ONE_HOUR, NOW);
 
     assertThat(hold.id()).isEqualTo(id);
     assertThat(hold.status()).isEqualTo(HoldStatus.ACTIVE);
@@ -53,14 +56,14 @@ class HoldTest {
   @Test
   void cannotAuthorizeMoreThanIsAvailable() {
     assertRejected(
-        () -> Hold.authorize(holdId(), payer, merchant, brl(10_001), ONE_HOUR, NOW),
+        () -> Hold.authorize(holdId(), ACTOR, payer, merchant, brl(10_001), ONE_HOUR, NOW),
         ErrorCode.INSUFFICIENT_FUNDS);
   }
 
   @Test
   void sourceAndDestinationMustDiffer() {
     assertRejected(
-        () -> Hold.authorize(holdId(), payer, payer, brl(1), ONE_HOUR, NOW),
+        () -> Hold.authorize(holdId(), ACTOR, payer, payer, brl(1), ONE_HOUR, NOW),
         ErrorCode.SAME_ACCOUNT);
   }
 
@@ -69,10 +72,10 @@ class HoldTest {
     Account system = settlement(CurrencyCode.BRL);
 
     assertRejected(
-        () -> Hold.authorize(holdId(), payer, system, brl(1), ONE_HOUR, NOW),
+        () -> Hold.authorize(holdId(), ACTOR, payer, system, brl(1), ONE_HOUR, NOW),
         ErrorCode.INVALID_ACCOUNT_TYPE);
     assertRejected(
-        () -> Hold.authorize(holdId(), system, merchant, brl(1), ONE_HOUR, NOW),
+        () -> Hold.authorize(holdId(), ACTOR, system, merchant, brl(1), ONE_HOUR, NOW),
         ErrorCode.INVALID_ACCOUNT_TYPE);
   }
 
@@ -81,34 +84,35 @@ class HoldTest {
     Account dollars = customer("merchant", CurrencyCode.USD, 0, 0);
 
     assertRejected(
-        () -> Hold.authorize(holdId(), payer, dollars, brl(1), ONE_HOUR, NOW),
+        () -> Hold.authorize(holdId(), ACTOR, payer, dollars, brl(1), ONE_HOUR, NOW),
         ErrorCode.CURRENCY_MISMATCH);
   }
 
   @Test
   void timeToLiveMustBeBetweenOneMinuteAndSevenDays() {
     assertRejected(
-        () -> Hold.authorize(holdId(), payer, merchant, brl(1), Duration.ofSeconds(59), NOW),
+        () -> Hold.authorize(holdId(), ACTOR, payer, merchant, brl(1), Duration.ofSeconds(59), NOW),
         ErrorCode.VALIDATION_FAILED);
     assertRejected(
         () ->
             Hold.authorize(
-                holdId(), payer, merchant, brl(1), Duration.ofDays(7).plusSeconds(1), NOW),
+                holdId(), ACTOR, payer, merchant, brl(1), Duration.ofDays(7).plusSeconds(1), NOW),
         ErrorCode.VALIDATION_FAILED);
 
-    assertThat(Hold.authorize(holdId(), payer, merchant, brl(1), Duration.ofSeconds(60), NOW))
+    assertThat(
+            Hold.authorize(holdId(), ACTOR, payer, merchant, brl(1), Duration.ofSeconds(60), NOW))
         .isNotNull();
-    assertThat(Hold.authorize(holdId(), payer, merchant, brl(1), Duration.ofDays(7), NOW))
+    assertThat(Hold.authorize(holdId(), ACTOR, payer, merchant, brl(1), Duration.ofDays(7), NOW))
         .isNotNull();
   }
 
   @Test
   void fullCaptureMovesTheHeldMoneyToTheDestination() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(4_000), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(4_000), ONE_HOUR, NOW);
     var captureId = txId();
     var later = NOW.plusSeconds(30);
 
-    var tx = hold.capture(4_000, captureId, payer, merchant, later);
+    var tx = hold.capture(ACTOR, 4_000, captureId, payer, merchant, later);
     Ledger.post(tx, accounts());
 
     assertThat(tx.id()).isEqualTo(captureId);
@@ -126,9 +130,9 @@ class HoldTest {
 
   @Test
   void partialCaptureReleasesTheRemainder() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
-    Ledger.post(hold.capture(30, txId(), payer, merchant, NOW), accounts());
+    Ledger.post(hold.capture(ACTOR, 30, txId(), payer, merchant, NOW), accounts());
 
     assertThat(hold.capturedAmount()).isEqualTo(30);
     assertThat(payer.balance()).isEqualTo(9_970);
@@ -138,37 +142,38 @@ class HoldTest {
 
   @Test
   void cannotCaptureMoreThanWasAuthorized() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
     assertRejected(
-        () -> hold.capture(101, txId(), payer, merchant, NOW), ErrorCode.CAPTURE_EXCEEDS_HOLD);
+        () -> hold.capture(ACTOR, 101, txId(), payer, merchant, NOW),
+        ErrorCode.CAPTURE_EXCEEDS_HOLD);
     assertThat(hold.status()).isEqualTo(HoldStatus.ACTIVE);
     assertThat(payer.heldAmount()).isEqualTo(100);
   }
 
   @Test
   void captureAmountMustBePositive() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
     assertRejected(
-        () -> hold.capture(0, txId(), payer, merchant, NOW), ErrorCode.VALIDATION_FAILED);
+        () -> hold.capture(ACTOR, 0, txId(), payer, merchant, NOW), ErrorCode.VALIDATION_FAILED);
   }
 
   @Test
   void aHoldIsCapturedAtMostOnce() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
-    Ledger.post(hold.capture(100, txId(), payer, merchant, NOW), accounts());
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
+    Ledger.post(hold.capture(ACTOR, 100, txId(), payer, merchant, NOW), accounts());
 
     assertRejected(
-        () -> hold.capture(100, txId(), payer, merchant, NOW), ErrorCode.HOLD_NOT_ACTIVE);
+        () -> hold.capture(ACTOR, 100, txId(), payer, merchant, NOW), ErrorCode.HOLD_NOT_ACTIVE);
   }
 
   @Test
   void captureAtOrAfterExpiryFailsEvenBeforeTheSweeperRuns() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
     assertRejected(
-        () -> hold.capture(100, txId(), payer, merchant, NOW.plus(ONE_HOUR)),
+        () -> hold.capture(ACTOR, 100, txId(), payer, merchant, NOW.plus(ONE_HOUR)),
         ErrorCode.HOLD_EXPIRED);
     assertThat(hold.status()).isEqualTo(HoldStatus.ACTIVE);
     assertThat(payer.heldAmount()).isEqualTo(100);
@@ -176,30 +181,31 @@ class HoldTest {
 
   @Test
   void captureAfterTheSweeperExpiredTheHoldIsStillReportedAsExpired() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
     hold.expire(payer, NOW.plus(ONE_HOUR));
 
     assertRejected(
-        () -> hold.capture(100, txId(), payer, merchant, NOW.plus(ONE_HOUR)),
+        () -> hold.capture(ACTOR, 100, txId(), payer, merchant, NOW.plus(ONE_HOUR)),
         ErrorCode.HOLD_EXPIRED);
   }
 
   @Test
   void voidAtOrAfterExpiryIsReportedAsExpiredWhetherOrNotTheSweeperRan() {
-    Hold unswept = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
-    Hold swept = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold unswept = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold swept = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
     swept.expire(payer, NOW.plus(ONE_HOUR));
 
-    assertRejected(() -> unswept.voidHold(payer, NOW.plus(ONE_HOUR)), ErrorCode.HOLD_EXPIRED);
-    assertRejected(() -> swept.voidHold(payer, NOW.plus(ONE_HOUR)), ErrorCode.HOLD_EXPIRED);
+    assertRejected(
+        () -> unswept.voidHold(ACTOR, payer, NOW.plus(ONE_HOUR)), ErrorCode.HOLD_EXPIRED);
+    assertRejected(() -> swept.voidHold(ACTOR, payer, NOW.plus(ONE_HOUR)), ErrorCode.HOLD_EXPIRED);
     assertThat(unswept.status()).isEqualTo(HoldStatus.ACTIVE);
   }
 
   @Test
   void voidingReleasesTheFunds() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
-    hold.voidHold(payer, NOW.plusSeconds(5));
+    hold.voidHold(ACTOR, payer, NOW.plusSeconds(5));
 
     assertThat(hold.status()).isEqualTo(HoldStatus.VOIDED);
     assertThat(hold.updatedAt()).isEqualTo(NOW.plusSeconds(5));
@@ -208,15 +214,15 @@ class HoldTest {
 
   @Test
   void cannotVoidACapturedHold() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
-    Ledger.post(hold.capture(100, txId(), payer, merchant, NOW), accounts());
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
+    Ledger.post(hold.capture(ACTOR, 100, txId(), payer, merchant, NOW), accounts());
 
-    assertRejected(() -> hold.voidHold(payer, NOW), ErrorCode.HOLD_NOT_ACTIVE);
+    assertRejected(() -> hold.voidHold(ACTOR, payer, NOW), ErrorCode.HOLD_NOT_ACTIVE);
   }
 
   @Test
   void expiringReleasesTheFundsOnceTheDeadlinePasses() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
     assertThat(hold.isExpiredAt(NOW.plus(ONE_HOUR).minusMillis(1))).isFalse();
     assertThat(hold.isExpiredAt(NOW.plus(ONE_HOUR))).isTrue();
@@ -229,7 +235,7 @@ class HoldTest {
 
   @Test
   void cannotExpireBeforeTheDeadlineOrTwice() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
 
     assertThatIllegalStateException().isThrownBy(() -> hold.expire(payer, NOW));
 
@@ -239,16 +245,84 @@ class HoldTest {
 
   @Test
   void operationsRequireTheAccountsTheHoldWasPlacedOn() {
-    Hold hold = Hold.authorize(holdId(), payer, merchant, brl(100), ONE_HOUR, NOW);
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
     Account stranger = customer("mallory", CurrencyCode.BRL, 100, 0);
 
-    assertThatIllegalArgumentException().isThrownBy(() -> hold.voidHold(stranger, NOW));
+    assertThatIllegalArgumentException().isThrownBy(() -> hold.voidHold(ACTOR, stranger, NOW));
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> hold.capture(1, txId(), stranger, merchant, NOW));
+        .isThrownBy(() -> hold.capture(ACTOR, 1, txId(), stranger, merchant, NOW));
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> hold.capture(1, txId(), payer, stranger, NOW));
+        .isThrownBy(() -> hold.capture(ACTOR, 1, txId(), payer, stranger, NOW));
     assertThatIllegalArgumentException()
         .isThrownBy(() -> hold.expire(stranger, NOW.plus(ONE_HOUR)));
+  }
+
+  @Test
+  void aHoldRemembersWhoAuthorizedItAndWhoCapturedIt() {
+    Actor authorizer = new Actor("operator-1");
+    Actor capturer = new Actor("operator-2");
+    Hold hold = Hold.authorize(holdId(), authorizer, payer, merchant, brl(4_000), ONE_HOUR, NOW);
+
+    assertThat(hold.authorizedBy()).isEqualTo(authorizer);
+    assertThat(hold.closedBy()).isNull();
+
+    var tx = hold.capture(capturer, 1_000, txId(), payer, merchant, NOW.plusSeconds(1));
+
+    assertThat(hold.authorizedBy()).isEqualTo(authorizer);
+    assertThat(hold.closedBy()).isEqualTo(capturer);
+    assertThat(tx.initiatedBy()).isEqualTo(capturer);
+  }
+
+  @Test
+  void aVoidRecordsWhoVoidedItAndAnExpiryRecordsTheSystem() {
+    Actor voider = new Actor("operator-3");
+    Hold voided = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(1_000), ONE_HOUR, NOW);
+    Hold expiring = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(1_000), ONE_HOUR, NOW);
+
+    voided.voidHold(voider, payer, NOW.plusSeconds(1));
+    expiring.expire(payer, NOW.plus(ONE_HOUR));
+
+    assertThat(voided.closedBy()).isEqualTo(voider);
+    assertThat(expiring.closedBy()).isEqualTo(Actor.SYSTEM);
+  }
+
+  @Test
+  void transitionsNeedAnActorAndLeaveTheFundsUntouchedWithoutOne() {
+    assertThatNullPointerException()
+        .isThrownBy(() -> Hold.authorize(holdId(), null, payer, merchant, brl(1), ONE_HOUR, NOW));
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(100), ONE_HOUR, NOW);
+    assertThatNullPointerException().isThrownBy(() -> hold.voidHold(null, payer, NOW));
+    assertThatNullPointerException()
+        .isThrownBy(() -> hold.capture(null, 100, txId(), payer, merchant, NOW));
+
+    assertThat(payer.heldAmount()).isEqualTo(100);
+    assertThat(hold.status()).isEqualTo(HoldStatus.ACTIVE);
+  }
+
+  @Test
+  void onlyClosedHoldsRecordWhoClosedThem() {
+    assertThatIllegalArgumentException().isThrownBy(() -> restored(HoldStatus.ACTIVE, ACTOR));
+    assertThatIllegalArgumentException().isThrownBy(() -> restored(HoldStatus.VOIDED, null));
+
+    assertThat(restored(HoldStatus.VOIDED, ACTOR).closedBy()).isEqualTo(ACTOR);
+    assertThat(restored(HoldStatus.ACTIVE, null).closedBy()).isNull();
+  }
+
+  private Hold restored(HoldStatus status, Actor closedBy) {
+    return Hold.restore(
+        holdId(),
+        payer.id(),
+        merchant.id(),
+        CurrencyCode.BRL,
+        100,
+        status,
+        NOW.plus(ONE_HOUR),
+        null,
+        null,
+        ACTOR,
+        closedBy,
+        NOW,
+        NOW);
   }
 
   private Map<AccountId, Account> accounts() {
