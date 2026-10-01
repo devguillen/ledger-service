@@ -1,7 +1,5 @@
 package dev.guillen.ledger.adapters.out.outbox;
 
-import io.micrometer.core.instrument.Gauge;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -47,6 +45,7 @@ public class OutboxRelay {
   private final OutboxProperties properties;
   private final JsonMapper json;
   private final Clock clock;
+  private final OutboxBacklog backlog;
 
   OutboxRelay(
       JdbcClient jdbc,
@@ -54,7 +53,7 @@ public class OutboxRelay {
       EventSender sender,
       OutboxProperties properties,
       JsonMapper json,
-      MeterRegistry meters,
+      OutboxBacklog backlog,
       Clock clock) {
     this.jdbc = jdbc;
     this.transactions = transactions;
@@ -62,11 +61,7 @@ public class OutboxRelay {
     this.properties = properties;
     this.json = json;
     this.clock = clock;
-    // Read on scrape (cheap: partial index on unpublished rows), so it is never stale.
-    Gauge.builder("ledger.outbox.pending", this, OutboxRelay::countPending)
-        .description("Outbox events committed but not yet published")
-        .strongReference(true)
-        .register(meters);
+    this.backlog = backlog;
   }
 
   private record Row(
@@ -91,7 +86,13 @@ public class OutboxRelay {
 
   /** Publishes one batch; returns how many events were published. */
   public int relayBatch() {
-    Integer published = transactions.execute(status -> publish(claimBatch()));
+    Integer published =
+        transactions.execute(
+            status -> {
+              int count = publish(claimBatch());
+              backlog.observed(countPending()); // sees this run's own updates
+              return count;
+            });
     return published == null ? 0 : published;
   }
 
@@ -213,7 +214,7 @@ public class OutboxRelay {
         .update();
   }
 
-  private double countPending() {
+  private long countPending() {
     return jdbc.sql("SELECT count(*) FROM outbox_events WHERE published_at IS NULL")
         .query(Long.class)
         .single();

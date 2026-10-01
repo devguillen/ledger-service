@@ -2,14 +2,23 @@ package dev.guillen.ledger.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.HikariDataSource;
 import dev.guillen.ledger.support.Api;
 import dev.guillen.ledger.support.IntegrationTest;
 import dev.guillen.ledger.support.TestJwts;
+import java.net.http.HttpClient;
+import java.sql.Connection;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -17,6 +26,7 @@ class OperationalEndpointsIT extends IntegrationTest {
 
   @LocalManagementPort int managementPort;
   @LocalServerPort int apiPort;
+  @Autowired DataSource dataSource;
 
   @Test
   void probesAreServedOnTheManagementPortWithoutAToken() {
@@ -38,6 +48,36 @@ class OperationalEndpointsIT extends IntegrationTest {
         .contains("ledger_reconciliation_mismatches")
         // Buckets feed the p95/p99 panels and the LedgerSlowRequests alert.
         .contains("http_server_requests_seconds_bucket{");
+  }
+
+  @Test
+  void metricsStayScrapeableWhileTheConnectionPoolIsExhausted() throws Exception {
+    int poolSize = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+    management("/actuator/prometheus"); // warm up: the first request initializes the endpoint
+    List<Connection> held = new ArrayList<>();
+    try {
+      for (int i = 0; i < poolSize; i++) {
+        held.add(dataSource.getConnection());
+      }
+      var factory = new JdkClientHttpRequestFactory(HttpClient.newHttpClient());
+      factory.setReadTimeout(Duration.ofSeconds(2));
+
+      ResponseEntity<String> scrape =
+          RestClient.builder()
+              .requestFactory(factory)
+              .build()
+              .get()
+              .uri("http://localhost:" + managementPort + "/actuator/prometheus")
+              .retrieve()
+              .toEntity(String.class);
+
+      assertThat(scrape.getStatusCode().value()).isEqualTo(200);
+      assertThat(scrape.getBody()).contains("ledger_outbox_pending");
+    } finally {
+      for (Connection connection : held) {
+        connection.close();
+      }
+    }
   }
 
   @Test

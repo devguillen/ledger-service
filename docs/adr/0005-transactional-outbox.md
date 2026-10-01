@@ -40,8 +40,12 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   envelope: `{eventId, eventType, schemaVersion, occurredAt, aggregateType, aggregateId, data}`.
   `schemaVersion` is bumped on any breaking change to the envelope or a payload; see
   [docs/events.md](../events.md).
-- The backlog is exposed as `ledger.outbox.pending`, a gauge counted on scrape through a partial
-  index. Published rows are purged after 7 days.
+- The backlog is exposed as `ledger.outbox.pending`.
+  - The relay counts the backlog at the end of every run and the gauge reads that number from
+    memory. A scrape never needs a database connection, so metrics stay available while the pool
+    is exhausted.
+  - Counting on every scrape, the first design, made the target go DOWN exactly when it mattered.
+- Published rows are purged after 7 days.
 
 ## Consequences
 

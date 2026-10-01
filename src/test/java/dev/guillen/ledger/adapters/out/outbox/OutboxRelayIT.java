@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 class OutboxRelayIT extends IntegrationTest {
 
   @Autowired OutboxRelay relay;
+  @Autowired OutboxBacklog backlog;
   @Autowired OutboxHousekeeping housekeeping;
   @Autowired OutboxProperties properties;
   @Autowired JdbcClient jdbc;
@@ -87,7 +88,7 @@ class OutboxRelayIT extends IntegrationTest {
                     new IllegalStateException("broker unavailable")),
             properties,
             json,
-            meters,
+            backlog,
             clock);
 
     int published = broken.relayBatch();
@@ -225,7 +226,7 @@ class OutboxRelayIT extends IntegrationTest {
   }
 
   private OutboxRelay relayWith(EventSender sender) {
-    return new OutboxRelay(jdbc, transactions, sender, properties, json, meters, clock);
+    return new OutboxRelay(jdbc, transactions, sender, properties, json, backlog, clock);
   }
 
   /**
