@@ -67,7 +67,7 @@ o [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (problem details), com um `
 
 | Endpoint | Quem | O quê |
 |---|---|---|
-| `POST /v1/accounts` · `GET /v1/accounts` · `GET /v1/accounts/{id}` | cliente | Abrir, listar e consultar as próprias carteiras |
+| `POST /v1/accounts` · `GET /v1/accounts?limit=&cursor=` · `GET /v1/accounts/{id}` | cliente | Abrir, listar (mais antigas primeiro, paginação por keyset) e consultar as próprias carteiras |
 | `GET /v1/accounts/{id}/entries?limit=&cursor=` | dono / operador | Extrato com saldo corrente, paginação por keyset |
 | `POST /v1/transfers` | dono da origem | Transferência P2P |
 | `POST /v1/withdrawals` | dono | Saída de dinheiro para a liquidação |

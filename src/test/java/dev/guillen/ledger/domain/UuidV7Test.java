@@ -43,6 +43,26 @@ class UuidV7Test {
   }
 
   @Test
+  void aCounterInRandAOrdersIdsWithinTheSameMillisecond() {
+    long millis = 1_700_000_000_000L;
+    List<String> ids = new ArrayList<>();
+    for (int counter = 0; counter <= UuidV7.MAX_COUNTER; counter++) {
+      ids.add(UuidV7.from(millis, counter, random).toString());
+    }
+
+    assertThat(ids).isSorted().doesNotHaveDuplicates();
+    assertThat(UuidV7.from(millis, 0xABC, random).getMostSignificantBits() & 0xFFFF)
+        .isEqualTo(0x7ABC);
+  }
+
+  @Test
+  void rejectsCountersThatDoNotFitInRandA() {
+    assertThatIllegalArgumentException().isThrownBy(() -> UuidV7.from(1L, -1, random));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> UuidV7.from(1L, UuidV7.MAX_COUNTER + 1, random));
+  }
+
+  @Test
   void rejectsTimestampsThatDoNotFitIn48Bits() {
     assertThatIllegalArgumentException().isThrownBy(() -> UuidV7.from(-1, random));
     assertThatIllegalArgumentException().isThrownBy(() -> UuidV7.from(1L << 48, random));

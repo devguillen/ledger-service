@@ -63,17 +63,26 @@ class JdbcRepositoriesIT extends IntegrationTest {
   }
 
   @Test
-  void findsAnOwnersAccountsInCreationOrder() {
+  void findsAnOwnersAccountsInIdOrderOnePageAtATime() {
     String owner = "owner-" + UUID.randomUUID();
-    Instant t0 = clock.instant();
-    Account second = Account.openCustomer(accountId(), owner, CurrencyCode.BRL, t0.plusMillis(5));
-    Account first = Account.openCustomer(accountId(), owner, CurrencyCode.USD, t0);
-    accounts.insert(second);
+    Account first = Account.openCustomer(accountId(), owner, CurrencyCode.BRL, clock.instant());
+    Account second = Account.openCustomer(accountId(), owner, CurrencyCode.USD, clock.instant());
+    Account third = Account.openCustomer(accountId(), owner, CurrencyCode.EUR, clock.instant());
+    accounts.insert(third);
     accounts.insert(first);
+    accounts.insert(second);
 
-    assertThat(accounts.findByOwner(owner))
+    assertThat(accounts.findByOwner(owner, null, 2))
         .extracting(Account::id)
         .containsExactly(first.id(), second.id());
+    assertThat(accounts.findByOwner(owner, second.id(), 2))
+        .extracting(Account::id)
+        .containsExactly(third.id());
+  }
+
+  @Test
+  void anOwnerListingNeverIncludesSystemAccounts() {
+    assertThat(accounts.findByOwner("system", null, 10)).isEmpty();
   }
 
   @Test

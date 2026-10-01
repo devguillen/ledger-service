@@ -15,8 +15,12 @@ public interface AccountRepository {
 
   List<Account> findAllByIds(Collection<AccountId> ids);
 
-  /** The owner's accounts, oldest first. */
-  List<Account> findByOwner(String ownerId);
+  /**
+   * Up to {@code limit} of the owner's customer accounts in id order, which is creation order (ids
+   * are time-ordered), starting after {@code after} (from the beginning when null). System accounts
+   * are never listed: their reserved owner id is not a customer.
+   */
+  List<Account> findByOwner(String ownerId, AccountId after, int limit);
 
   /**
    * Locks the given accounts for the rest of the current transaction, always in ascending id order

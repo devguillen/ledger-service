@@ -1,9 +1,11 @@
 package dev.guillen.ledger.adapters.in.web;
 
+import dev.guillen.ledger.adapters.in.web.dto.AccountPageResponse;
 import dev.guillen.ledger.adapters.in.web.dto.AccountResponse;
 import dev.guillen.ledger.adapters.in.web.dto.OpenAccountRequest;
 import dev.guillen.ledger.adapters.in.web.dto.StatementResponse;
 import dev.guillen.ledger.application.Caller;
+import dev.guillen.ledger.application.account.AccountPage;
 import dev.guillen.ledger.application.account.AccountService;
 import dev.guillen.ledger.application.account.StatementPage;
 import dev.guillen.ledger.domain.CurrencyCode;
@@ -14,7 +16,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.net.URI;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -55,10 +56,15 @@ class AccountController {
   }
 
   @GetMapping
-  List<AccountResponse> listMine(JwtAuthenticationToken authentication) {
-    return accounts.listMine(Callers.from(authentication)).stream()
-        .map(AccountResponse::from)
-        .toList();
+  AccountPageResponse listMine(
+      @RequestParam(required = false) String cursor,
+      @RequestParam(defaultValue = "20") @Min(1) @Max(AccountService.MAX_PAGE_SIZE) int limit,
+      JwtAuthenticationToken authentication) {
+    AccountId after = cursor == null ? null : PageCursors.accountsAfter(cursor);
+    AccountPage page = accounts.listMine(Callers.from(authentication), after, limit);
+    return new AccountPageResponse(
+        page.items().stream().map(AccountResponse::from).toList(),
+        page.nextAfter() == null ? null : PageCursors.accounts(page.nextAfter()));
   }
 
   @GetMapping("/{id}")
@@ -72,12 +78,12 @@ class AccountController {
       @RequestParam(required = false) String cursor,
       @RequestParam(defaultValue = "20") @Min(1) @Max(AccountService.MAX_PAGE_SIZE) int limit,
       JwtAuthenticationToken authentication) {
-    Long beforeSeq = cursor == null ? null : StatementCursor.decode(cursor);
+    Long beforeSeq = cursor == null ? null : PageCursors.statementBeforeSeq(cursor);
     StatementPage page =
         accounts.statement(Callers.from(authentication), new AccountId(id), beforeSeq, limit);
     return new StatementResponse(
         page.items().stream().map(StatementResponse.Item::from).toList(),
-        page.nextBeforeSeq() == null ? null : StatementCursor.encode(page.nextBeforeSeq()));
+        page.nextBeforeSeq() == null ? null : PageCursors.statement(page.nextBeforeSeq()));
   }
 
   private static URI location(Account account) {

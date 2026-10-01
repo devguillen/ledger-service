@@ -75,18 +75,23 @@ public final class AccountService {
     return account;
   }
 
-  public List<Account> listMine(Caller caller) {
-    return accounts.findByOwner(caller.subject()).stream()
-        .filter(account -> AccessPolicy.canAccess(caller, account))
-        .toList();
+  /**
+   * The caller's own customer accounts, oldest first; pass the previous page's {@code nextAfter} to
+   * continue. Operators list the accounts they own, like anyone else.
+   */
+  public AccountPage listMine(Caller caller, AccountId after, int limit) {
+    requirePageSize(limit);
+    List<Account> found = accounts.findByOwner(caller.subject(), after, limit + 1);
+    if (found.size() <= limit) {
+      return new AccountPage(found, null);
+    }
+    List<Account> page = List.copyOf(found.subList(0, limit));
+    return new AccountPage(page, page.getLast().id());
   }
 
   /** Newest entries first; pass the previous page's {@code nextBeforeSeq} to continue. */
   public StatementPage statement(Caller caller, AccountId id, Long beforeSeq, int limit) {
-    if (limit < 1 || limit > MAX_PAGE_SIZE) {
-      throw new LedgerException(
-          ErrorCode.VALIDATION_FAILED, "Page size must be between 1 and " + MAX_PAGE_SIZE);
-    }
+    requirePageSize(limit);
     get(caller, id);
     List<StatementEntry> entries = transactions.findStatement(id, beforeSeq, limit + 1);
     if (entries.size() <= limit) {
@@ -94,5 +99,12 @@ public final class AccountService {
     }
     List<StatementEntry> page = entries.subList(0, limit);
     return new StatementPage(List.copyOf(page), page.getLast().seq());
+  }
+
+  private static void requirePageSize(int limit) {
+    if (limit < 1 || limit > MAX_PAGE_SIZE) {
+      throw new LedgerException(
+          ErrorCode.VALIDATION_FAILED, "Page size must be between 1 and " + MAX_PAGE_SIZE);
+    }
   }
 }

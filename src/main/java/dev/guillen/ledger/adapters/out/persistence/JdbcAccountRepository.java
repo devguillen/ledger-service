@@ -25,6 +25,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 class JdbcAccountRepository implements AccountRepository {
 
+  /** The nil UUID sorts before every id, so "after it" means "from the beginning". */
+  private static final UUID BEFORE_EVERY_ID = new UUID(0, 0);
+
   private static final String SELECT =
       "SELECT id, owner_id, type, currency, balance, held_amount, created_at FROM accounts ";
 
@@ -71,9 +74,17 @@ class JdbcAccountRepository implements AccountRepository {
   }
 
   @Override
-  public List<Account> findByOwner(String ownerId) {
-    return jdbc.sql(SELECT + "WHERE owner_id = :ownerId ORDER BY created_at, id")
+  public List<Account> findByOwner(String ownerId, AccountId after, int limit) {
+    return jdbc.sql(
+            SELECT
+                + """
+                WHERE owner_id = :ownerId AND type = 'CUSTOMER' AND id > :after
+                ORDER BY id
+                LIMIT :limit
+                """)
         .param("ownerId", ownerId)
+        .param("after", after == null ? BEFORE_EVERY_ID : after.value())
+        .param("limit", limit)
         .query(JdbcAccountRepository::map)
         .list();
   }

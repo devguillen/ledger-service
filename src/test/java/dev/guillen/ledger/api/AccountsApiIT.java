@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -63,7 +65,7 @@ class AccountsApiIT extends IntegrationTest {
     assertThat(retry.id()).isEqualTo(first.id());
     assertThat(retry.body()).as("a replay returns the original response").isEqualTo(first.body());
     assertThat(retry.replayed()).isTrue();
-    assertThat(api().get("/v1/accounts", alice).body()).hasSize(1);
+    assertThat(api().get("/v1/accounts", alice).body().get("items")).hasSize(1);
   }
 
   @Test
@@ -138,8 +140,55 @@ class AccountsApiIT extends IntegrationTest {
     Api.Response response = api().get("/v1/accounts", alice);
 
     assertThat(response.status()).isEqualTo(200);
-    assertThat(
-            response.body().valueStream().map(node -> UUID.fromString(node.get("id").asString())))
-        .containsExactly(brl, eur);
+    assertThat(ids(response)).containsExactly(brl, eur);
+    assertThat(response.text("nextCursor")).isNull();
+  }
+
+  @Test
+  void listingPagesThroughTheCallersAccountsOldestFirst() {
+    UUID first = api().openAccount(alice, "BRL").id();
+    UUID second = api().openAccount(alice, "USD").id();
+    UUID third = api().openAccount(alice, "EUR").id();
+
+    Api.Response page1 = api().get("/v1/accounts?limit=2", alice);
+    Api.Response page2 =
+        api().get("/v1/accounts?limit=2&cursor=" + page1.text("nextCursor"), alice);
+
+    assertThat(ids(page1)).containsExactly(first, second);
+    assertThat(page1.text("nextCursor")).isNotBlank();
+    assertThat(ids(page2)).containsExactly(third);
+    assertThat(page2.text("nextCursor")).isNull();
+  }
+
+  @Test
+  void listingRejectsCursorsItDidNotIssue() {
+    UUID account = api().fundedAccount(alice, "BRL", 100);
+    api().withdraw(alice, account, 10, "BRL");
+    String statementCursor =
+        api().get("/v1/accounts/" + account + "/entries?limit=1", alice).text("nextCursor");
+
+    for (String cursor : List.of("definitely-not-a-cursor", statementCursor)) {
+      Api.Response response = api().get("/v1/accounts?cursor=" + cursor, alice);
+
+      assertThat(response.status()).as(cursor).isEqualTo(400);
+      assertThat(response.code()).as(cursor).isEqualTo("VALIDATION_FAILED");
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 101, -1})
+  void listingPageSizeMustBeBetweenOneAndOneHundred(int limit) {
+    Api.Response response = api().get("/v1/accounts?limit=" + limit, alice);
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+  }
+
+  private static List<UUID> ids(Api.Response page) {
+    return page.body()
+        .get("items")
+        .valueStream()
+        .map(node -> UUID.fromString(node.get("id").asString()))
+        .toList();
   }
 }

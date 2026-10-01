@@ -65,7 +65,7 @@ request's `traceId`.
 
 | Endpoint | Who | What |
 |---|---|---|
-| `POST /v1/accounts` · `GET /v1/accounts` · `GET /v1/accounts/{id}` | customer | Open, list and read own wallets |
+| `POST /v1/accounts` · `GET /v1/accounts?limit=&cursor=` · `GET /v1/accounts/{id}` | customer | Open, list (oldest first, keyset-paginated) and read own wallets |
 | `GET /v1/accounts/{id}/entries?limit=&cursor=` | owner / operator | Statement with running balance, keyset-paginated |
 | `POST /v1/transfers` | owner of the source | P2P transfer |
 | `POST /v1/withdrawals` | owner | Money out to settlement |
