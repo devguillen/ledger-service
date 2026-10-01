@@ -10,6 +10,7 @@ the ledger invariants must still be satisfied afterwards.
 |---|---|
 | Tool | k6 2.3.0 (`k6/transfer-load.js`), running in the compose network |
 | Workload | Constant arrival rate of `POST /v1/transfers` between random pairs of 50 accounts (25 owned by `alice`, 25 by `bob`), random amounts of 1–1000 cents, a fresh `Idempotency-Key` per request, real RS256 JWTs |
+| Success | Only `201 Created` counts. Every account is funded far beyond what a run can spend, so a decline (`422`) is an error too |
 | Service | 1 replica, JVM defaults in the container, HikariCP pool of 20, virtual threads |
 | Infrastructure | PostgreSQL 17, Kafka 4.3 (KRaft, 1 broker), and the outbox relay running during the test |
 | Machine | A single developer laptop runs everything (k6, service, Postgres, Kafka, Prometheus, Grafana) in the Docker Desktop VM: 12 logical CPUs, 8 GB RAM, Windows 11 |
@@ -40,6 +41,14 @@ a warm-up. It achieved 93.8/s with 0 % errors, a p50 of 25 ms, a p95 of 169 ms a
 324 ms, so every threshold passed. That p95 is higher than the earlier 32 ms. Runs on this shared
 laptop vary a lot (other projects' databases were competing for CPU during this run), and the
 cause was not isolated. A like-for-like comparison needs dedicated hardware.
+
+**Re-check after the polish round** (audit trail, `FOR NO KEY UPDATE`, patched Tomcat and
+Jackson). Just before the run, the compose database was upgraded in place from schema V2 to V5
+while holding 59,432 transactions. At 100/s for 45 s after a warm-up, with the stricter checks
+(only `201` counts), the service achieved 96.6/s with 0 % errors, a p50 of 13 ms, a p95 of 17 ms,
+a p99 of 26 ms and a maximum of 56 ms. Afterwards G1–G4 were all 0 and the outbox backlog was 0.
+The spread between this run and the previous re-check is mostly the shared laptop: nothing in the
+polish round shortens the transfer path.
 
 **The knee is about 150 transfers/s on this machine.** Below it, p95 stays under 150 ms. At 200/s
 the service saturates near 175/s. Requests then queue for a pooled connection, and latency grows

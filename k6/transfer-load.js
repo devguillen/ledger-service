@@ -11,7 +11,8 @@ const RATE = Number(__ENV.RATE || 100);
 const DURATION = __ENV.DURATION || '60s';
 const ACCOUNTS_PER_OWNER = Number(__ENV.ACCOUNTS_PER_OWNER || 25);
 
-http.setResponseCallback(http.expectedStatuses(200, 201, 422));
+// Every account is funded far beyond what the test can spend, so anything but 201 is a failure.
+http.setResponseCallback(http.expectedStatuses(200, 201));
 
 export const options = {
   scenarios: {
@@ -99,5 +100,5 @@ export default function (data) {
     },
     'transfer',
   );
-  check(res, { 'transfer accepted (201) or declined (422)': (r) => r.status === 201 || r.status === 422 });
+  check(res, { 'transfer accepted (201)': (r) => r.status === 201 });
 }
