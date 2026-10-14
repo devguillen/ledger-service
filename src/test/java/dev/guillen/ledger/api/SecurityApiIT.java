@@ -59,6 +59,22 @@ class SecurityApiIT extends IntegrationTest {
     assertThat(resourceServer.getJwt().getAudiences()).containsExactly("ledger-service");
   }
 
+  /** Identity providers that follow RFC 9068 type their access tokens at+jwt. */
+  @Test
+  void accessTokensTypedAsRfc9068AreAccepted() {
+    String token = TestJwts.tokenWithType("user-" + UUID.randomUUID(), "wallet", "at+jwt");
+
+    assertThat(api().get("/v1/accounts", token).status()).isEqualTo(200);
+  }
+
+  /** A DPoP proof is a signed JWT too, but it is not an access token. */
+  @Test
+  void jwtsOfOtherTypesAreRejected() {
+    String proof = TestJwts.tokenWithType("user-" + UUID.randomUUID(), "wallet", "dpop+jwt");
+
+    assertUnauthenticated(api().get("/v1/accounts", proof));
+  }
+
   @Test
   void customersCannotUseOperatorEndpoints() {
     Api.Response response =

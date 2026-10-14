@@ -39,6 +39,42 @@ class JwtValidationTest {
     assertThat(validator.validate(token(subject, "ledger-service")).hasErrors()).isTrue();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"JWT", "at+jwt", "application/at+jwt", "AT+JWT"})
+  void acceptsAccessTokenTypes(String type) {
+    var validator = JwtValidation.validator(ISSUER, List.of("ledger-service"));
+
+    assertThat(validator.validate(typed("alice", type)).hasErrors()).isFalse();
+  }
+
+  @Test
+  void acceptsATokenWithoutAType() {
+    var validator = JwtValidation.validator(ISSUER, List.of("ledger-service"));
+
+    assertThat(validator.validate(token("alice", "ledger-service")).hasErrors()).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"dpop+jwt", "logout+jwt", "secevent+jwt"})
+  void rejectsJwtsThatAreNotAccessTokens(String type) {
+    var validator = JwtValidation.validator(ISSUER, List.of("ledger-service"));
+
+    assertThat(validator.validate(typed("alice", type)).hasErrors()).isTrue();
+  }
+
+  private static Jwt typed(String subject, String type) {
+    Instant now = Instant.now();
+    return Jwt.withTokenValue("token")
+        .header("alg", "RS256")
+        .header("typ", type)
+        .issuer(ISSUER)
+        .subject(subject)
+        .audience(List.of("ledger-service"))
+        .issuedAt(now)
+        .expiresAt(now.plusSeconds(60))
+        .build();
+  }
+
   private static Jwt token(String subject, String audience) {
     Instant now = Instant.now();
     return Jwt.withTokenValue("token")

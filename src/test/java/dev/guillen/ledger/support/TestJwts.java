@@ -1,6 +1,7 @@
 package dev.guillen.ledger.support;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -59,6 +60,14 @@ public final class TestJwts {
     return sign(KEYS, claims(subject, scope, ISSUER, audience, inFiveMinutes()));
   }
 
+  /** A token whose JOSE header declares {@code typ}, e.g. {@code at+jwt} (RFC 9068). */
+  public static String tokenWithType(String subject, String scope, String type) {
+    return sign(
+        KEYS,
+        new JWSHeader.Builder(JWSAlgorithm.RS256).type(new JOSEObjectType(type)).build(),
+        claims(subject, scope, ISSUER, AUDIENCE, inFiveMinutes()));
+  }
+
   public static String tokenSignedByAnotherKey(String subject, String scope) {
     return sign(OTHER_KEYS, claims(subject, scope, ISSUER, AUDIENCE, inFiveMinutes()));
   }
@@ -92,8 +101,12 @@ public final class TestJwts {
   }
 
   private static String sign(KeyPair keys, JWTClaimsSet claims) {
+    return sign(keys, new JWSHeader(JWSAlgorithm.RS256), claims);
+  }
+
+  private static String sign(KeyPair keys, JWSHeader header, JWTClaimsSet claims) {
     try {
-      var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims);
+      var jwt = new SignedJWT(header, claims);
       jwt.sign(new RSASSASigner(keys.getPrivate()));
       return jwt.serialize();
     } catch (JOSEException e) {

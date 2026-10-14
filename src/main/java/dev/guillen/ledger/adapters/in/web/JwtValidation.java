@@ -4,11 +4,12 @@ import dev.guillen.ledger.domain.Actor;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 
 /**
@@ -22,10 +23,13 @@ public final class JwtValidation {
   private JwtValidation() {}
 
   /**
-   * Spring Security's own checks for an issuer (expiry, not-before, issuer, certificate binding),
-   * plus two of ours:
+   * Spring Security's own checks (expiry, not-before, certificate binding), plus ours:
    *
    * <ul>
+   *   <li>the issuer;
+   *   <li>the token type: an access token is typed {@code JWT}, {@code at+jwt} (RFC 9068, so
+   *       identity providers that follow it are not locked out) or not at all. Other JOSE types,
+   *       such as a DPoP proof ({@code dpop+jwt}), are not access tokens;
    *   <li>the audience: the token must be meant for this service. An empty list is rejected rather
    *       than read as "any audience", so a missing setting stops the service instead of silently
    *       switching the check off;
@@ -42,11 +46,16 @@ public final class JwtValidation {
               + " service would be accepted");
     }
     List<String> accepted = List.copyOf(audiences);
-    return new DelegatingOAuth2TokenValidator<>(
-        JwtValidators.createDefaultWithIssuer(issuer),
-        new JwtClaimValidator<Collection<String>>(
-            JwtClaimNames.AUD, aud -> aud != null && aud.stream().anyMatch(accepted::contains)),
-        new JwtClaimValidator<String>(JwtClaimNames.SUB, JwtValidation::isUsableSubject));
+    // Spring adds its own type check, accepting JWT only, unless one is given.
+    JwtTypeValidator accessTokenTypes = new JwtTypeValidator("JWT", "at+jwt", "application/at+jwt");
+    accessTokenTypes.setAllowEmpty(true);
+    return JwtValidators.createDefaultWithValidators(
+        List.of(
+            new JwtIssuerValidator(issuer),
+            accessTokenTypes,
+            new JwtClaimValidator<Collection<String>>(
+                JwtClaimNames.AUD, aud -> aud != null && aud.stream().anyMatch(accepted::contains)),
+            new JwtClaimValidator<String>(JwtClaimNames.SUB, JwtValidation::isUsableSubject)));
   }
 
   static boolean isUsableSubject(String subject) {
