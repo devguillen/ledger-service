@@ -23,10 +23,19 @@ val testcontainersVersion = "2.0.5"
 
 // Security patches newer than Spring Boot 4.1.1 manages, found by the image scan (Trivy).
 // Remove each line once a Boot release ships that version or later.
-extra["tomcat.version"] = "11.0.26" // CVE-2026-65182, CVE-2026-65905, CVE-2026-68525
+// CVE-2026-65182, CVE-2026-65905 and CVE-2026-68525 are fixed in 11.0.26; 11.0.27 is the latest patch.
+extra["tomcat.version"] = "11.0.27"
 extra["jackson-bom.version"] = "3.1.7" // CVE-2026-68497, CVE-2026-91776, CVE-2026-91777
 // The same CVEs in Jackson 2, which only springdoc uses; it asks for 2.22, Boot pinned 2.21.
 extra["jackson-2-bom.version"] = "2.22.3"
+
+dependencyManagement {
+    dependencies {
+        // CVE-2026-106451 (code execution through an insecure temporary file), in the version that
+        // kafka-clients 4.2.1 brings. Remove once kafka-clients depends on 1.11.4 or later.
+        dependency("at.yawk.lz4:lz4-java:1.11.4")
+    }
+}
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
