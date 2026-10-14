@@ -142,10 +142,8 @@ class IdempotencyServiceTest {
     }
 
     @Override
-    public int deleteCreatedBefore(Instant cutoff) {
-      int before = records.size();
-      records.values().removeIf(r -> r.createdAt().isBefore(cutoff));
-      return before - records.size();
+    public int deleteCreatedBefore(Instant cutoff, int limit) {
+      throw new UnsupportedOperationException("not used by IdempotencyService");
     }
   }
 }

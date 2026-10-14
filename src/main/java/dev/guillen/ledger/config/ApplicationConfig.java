@@ -103,7 +103,8 @@ class ApplicationConfig {
   HousekeepingService housekeepingService(
       IdempotencyRepository idempotencyKeys,
       Clock clock,
-      @Value("${ledger.jobs.idempotency-retention:24h}") Duration idempotencyRetention) {
-    return new HousekeepingService(idempotencyKeys, clock, idempotencyRetention);
+      @Value("${ledger.jobs.idempotency-retention:24h}") Duration idempotencyRetention,
+      @Value("${ledger.jobs.purge-batch-size:10000}") int purgeBatchSize) {
+    return new HousekeepingService(idempotencyKeys, clock, idempotencyRetention, purgeBatchSize);
   }
 }

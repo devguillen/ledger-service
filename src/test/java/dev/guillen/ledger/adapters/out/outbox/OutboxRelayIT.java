@@ -234,6 +234,32 @@ class OutboxRelayIT extends IntegrationTest {
     drain();
   }
 
+  /** Like the idempotency purge: bounded batches, so a backlog never outgrows one statement. */
+  @Test
+  void housekeepingPurgesInBatches() {
+    drain();
+    Instant longAgo = Instant.parse("1990-01-01T00:00:00Z");
+    List<UUID> old = new java.util.ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      UUID event = pendingEvent(UUID.randomUUID(), i);
+      jdbc.sql("UPDATE outbox_events SET published_at = ? WHERE id = ?")
+          .params(
+              java.time.OffsetDateTime.ofInstant(longAgo.plusSeconds(i), java.time.ZoneOffset.UTC),
+              event)
+          .update();
+      old.add(event);
+    }
+    var housekeeping = new OutboxHousekeeping(jdbc, 2);
+    Instant cutoff = Instant.parse("1991-01-01T00:00:00Z");
+
+    assertThat(housekeeping.purgeBatch(cutoff, 2)).isEqualTo(2);
+    assertThat(exists(old.get(0))).as("oldest first").isFalse();
+    assertThat(exists(old.get(4))).isTrue();
+
+    assertThat(housekeeping.purgePublishedBefore(cutoff)).isEqualTo(3);
+    assertThat(old).noneMatch(this::exists);
+  }
+
   /** Sends succeed unless scripted otherwise for a record key (the aggregate id). */
   private static final class ScriptedSender implements EventSender {
 

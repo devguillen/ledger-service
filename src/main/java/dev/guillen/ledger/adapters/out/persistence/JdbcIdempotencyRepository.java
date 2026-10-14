@@ -77,9 +77,18 @@ class JdbcIdempotencyRepository implements IdempotencyRepository {
   }
 
   @Override
-  public int deleteCreatedBefore(Instant cutoff) {
-    return jdbc.sql("DELETE FROM idempotency_keys WHERE created_at < :cutoff")
+  public int deleteCreatedBefore(Instant cutoff, int limit) {
+    return jdbc.sql(
+            """
+            DELETE FROM idempotency_keys k
+            USING (SELECT caller_id, idempotency_key FROM idempotency_keys
+                   WHERE created_at < :cutoff
+                   ORDER BY created_at
+                   LIMIT :limit) old
+            WHERE k.caller_id = old.caller_id AND k.idempotency_key = old.idempotency_key
+            """)
         .param("cutoff", timestamp(cutoff))
+        .param("limit", limit)
         .update();
   }
 }

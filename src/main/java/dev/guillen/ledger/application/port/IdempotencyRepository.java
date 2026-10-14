@@ -18,5 +18,9 @@ public interface IdempotencyRepository {
 
   void complete(String callerId, String key, ResourceType type, UUID resourceId);
 
-  int deleteCreatedBefore(Instant cutoff);
+  /**
+   * Deletes at most {@code limit} keys created before {@code cutoff}, oldest first, and returns how
+   * many it deleted. A bounded batch keeps each statement short however large the backlog.
+   */
+  int deleteCreatedBefore(Instant cutoff, int limit);
 }

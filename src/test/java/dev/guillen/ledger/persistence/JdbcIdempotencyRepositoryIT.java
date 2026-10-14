@@ -9,8 +9,11 @@ import dev.guillen.ledger.support.IntegrationTest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,11 +57,64 @@ class JdbcIdempotencyRepositoryIT extends IntegrationTest {
     repository.tryInsert(caller, "old", fingerprint('c'), Instant.parse("2020-01-01T00:00:00Z"));
     repository.tryInsert(caller, "new", fingerprint('c'), Instant.parse("2099-01-01T00:00:00Z"));
 
-    int deleted = repository.deleteCreatedBefore(Instant.parse("2021-01-01T00:00:00Z"));
+    int deleted = repository.deleteCreatedBefore(Instant.parse("2021-01-01T00:00:00Z"), 1_000);
 
     assertThat(deleted).isPositive();
     assertThat(repository.find(caller, "old")).isEmpty();
     assertThat(repository.find(caller, "new")).isPresent();
+  }
+
+  /** A purge removes one bounded batch per statement, oldest first, so it never times out. */
+  @Test
+  void purgeDeletesAtMostOneBatchOldestFirst() {
+    Instant cutoff = Instant.parse("1991-01-01T00:00:00Z");
+    repository.tryInsert(caller, "oldest", fingerprint('d'), Instant.parse("1990-01-01T00:00:01Z"));
+    repository.tryInsert(caller, "older", fingerprint('d'), Instant.parse("1990-01-01T00:00:02Z"));
+    repository.tryInsert(caller, "old", fingerprint('d'), Instant.parse("1990-01-01T00:00:03Z"));
+
+    assertThat(repository.deleteCreatedBefore(cutoff, 2)).isEqualTo(2);
+    assertThat(repository.find(caller, "oldest")).isEmpty();
+    assertThat(repository.find(caller, "older")).isEmpty();
+    assertThat(repository.find(caller, "old")).isPresent();
+
+    assertThat(repository.deleteCreatedBefore(cutoff, 2)).isEqualTo(1);
+    assertThat(repository.find(caller, "old")).isEmpty();
+  }
+
+  /** Every replica runs the purge; overlapping runs must neither fail nor count a row twice. */
+  @Test
+  void concurrentPurgesShareTheWork() throws Exception {
+    Instant cutoff = Instant.parse("1981-01-01T00:00:00Z");
+    for (int i = 0; i < 6; i++) {
+      repository.tryInsert(
+          caller,
+          "ancient-" + i,
+          fingerprint('e'),
+          Instant.parse("1980-01-01T00:00:00Z").plusSeconds(i));
+    }
+    var start = new CountDownLatch(1);
+    Callable<Integer> purge =
+        () -> {
+          start.await();
+          int total = 0;
+          int deleted;
+          do {
+            deleted = repository.deleteCreatedBefore(cutoff, 2);
+            total += deleted;
+          } while (deleted == 2);
+          return total;
+        };
+
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Future<Integer> first = pool.submit(purge);
+      Future<Integer> second = pool.submit(purge);
+      start.countDown();
+
+      assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(6);
+    }
+    for (int i = 0; i < 6; i++) {
+      assertThat(repository.find(caller, "ancient-" + i)).isEmpty();
+    }
   }
 
   @Test
