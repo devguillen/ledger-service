@@ -32,7 +32,8 @@ silently return the wrong result.
 - A replay returns the **current** representation of the resource. A transaction's postings never
   change, but `reversedByTransactionId` appears once it has been reversed. A hold reflects its later
   transitions (captured, voided or expired).
-- Keys are purged after 24 hours by a scheduled job. Later retries count as new requests.
+- Keys are purged after 24 hours by a scheduled job, in bounded batches so that a backlog always
+  drains. Later retries count as new requests.
 
 ## Consequences
 

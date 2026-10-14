@@ -243,7 +243,9 @@ Errors use `application/problem+json` (RFC 9457).
   - These two codes are web-level and are not part of the domain's `ErrorCode`.
 - **Free text** (`description`, `reason`) must not contain control characters
   or unpaired UTF-16 surrogates (`400 VALIDATION_FAILED`; surrogates amended in
-  the polish round).
+  the polish round). Its 500-character limit counts Unicode code points, as the
+  database column and JSON Schema's `maxLength` do (amended in the hardening
+  round: an emoji used to count as two).
 - A transfer to self is rejected (`422 SAME_ACCOUNT`). Destinations must be
   `CUSTOMER` accounts.
 
@@ -257,6 +259,7 @@ Errors use `application/problem+json` (RFC 9457).
 | `ACCOUNT_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `HOLD_NOT_FOUND`, `NOT_FOUND` (unknown route) | 404 |
 | `HOLD_NOT_ACTIVE`, `HOLD_EXPIRED`, `TRANSACTION_ALREADY_REVERSED` | 409 |
 | `INSUFFICIENT_FUNDS`, `CURRENCY_MISMATCH`, `UNSUPPORTED_CURRENCY`, `SAME_ACCOUNT`, `INVALID_ACCOUNT_TYPE`, `CAPTURE_EXCEEDS_HOLD`, `REVERSAL_NOT_ALLOWED`, `IDEMPOTENCY_KEY_REUSED` | 422 |
+| `CONTENT_TOO_LARGE` | 413 (request body over `ledger.http.max-request-body`, 64 KB by default; web-level, refused before the body is read; added in the hardening round) |
 | `TEMPORARILY_UNAVAILABLE` | 503 + `Retry-After` (lock/statement timeout, exhausted pool; retry with the same key; added after code review round 2) |
 | `INTERNAL_ERROR` | 500 (generic message; details only in logs) |
 
@@ -295,7 +298,9 @@ Every problem body includes `code` and `traceId`.
 - The service is an OAuth2 resource server that validates JWTs: signature,
   expiry and not-before, issuer, audience (default `ledger-service`), and a
   usable subject. One shared validator is used by the production decoder and by
-  the tests (amended in the polish round).
+  the tests (amended in the polish round). Access tokens may be typed `JWT` or
+  `at+jwt` (RFC 9068), or not typed; other JOSE types such as DPoP proofs are
+  refused (amended in the hardening round).
 - **Local development:** `docker compose` runs `mock-oauth2-server` as the issuer.
 - **Tests:** tests sign real JWTs with an in-test RSA key.
 - Scopes come from the `scope` claim and map to `SCOPE_wallet` and

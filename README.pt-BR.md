@@ -29,7 +29,8 @@ ArchUnit · k6 · GitHub Actions.
 | Divergência silenciosa | Job de reconciliação recalcula as invariantes e exporta uma métrica que dispara alerta | `ReconciliationIT` corrompe um saldo e espera o alarme |
 | "Quem moveu esse dinheiro?" | Toda transação registra quem a iniciou, e toda reserva quem a autorizou e quem a encerrou; o domínio não cria nenhuma sem autor ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT` |
 | Um deploy quebra as réplicas que ainda estão na versão anterior | As migrações só expandem: defaults e um trigger de compatibilidade para a versão anterior, índices criados com `CONCURRENTLY`, constraints adicionadas como `NOT VALID` e validadas depois ([runbook](docs/runbook.md#releases-with-migrations)) | `MigrationUpgradeIT` atualiza um banco populado e continua escrevendo do jeito antigo |
-| Sobrecarga vira engarrafamento | Timeouts de lock e de statement respondem rápido com `503 TEMPORARILY_UNAVAILABLE`; repetir com a mesma `Idempotency-Key` é seguro | `BackPressureApiIT` |
+| Sobrecarga vira engarrafamento | Timeouts de lock e de statement respondem rápido com `503 TEMPORARILY_UNAVAILABLE`; repetir com a mesma `Idempotency-Key` é seguro; corpos acima de 64 KB são recusados com `413` antes de serem lidos | `BackPressureApiIT`, `RequestBodyLimitApiIT` |
+| A rede de proteção falha em silêncio | A reconciliação e o relay do outbox exportam quando terminaram pela última vez, e alertas disparam quando eles param; uma métrica nunca mostra um 0 saudável que não mediu | `MicrometerLedgerMetricsTest`, `OutboxBacklogTest` |
 | A API muda sem ninguém perceber | O contrato OpenAPI é versionado em [docs/openapi.json](docs/openapi.json); qualquer mudança vira um diff revisável | `OpenApiContractIT` |
 
 Diagramas: [docs/architecture.md](docs/architecture.md). Spec de design e plano de implementação:
@@ -80,9 +81,12 @@ o [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (problem details), com um `
 | `POST /v1/transactions/{id}/reversal` | operador | Estorno por transação compensatória, no máximo uma vez |
 | `POST /v1/holds` · `POST /v1/holds/{id}/capture` · `POST /v1/holds/{id}/void` · `GET /v1/holds/{id}` | operador | Reserva em duas fases: autorizar → capturar (parcial permitido) / cancelar / expirar |
 
-O contrato completo, com todos os códigos de status, está em [docs/openapi.json](docs/openapi.json)
-(também servido em `/v3/api-docs`). Operadores veem quem iniciou cada transação (`initiatedBy`);
-clientes, não. Toda mudança também é publicada no Kafka: veja [docs/events.md](docs/events.md).
+O contrato completo, com todos os códigos de status e quais campos da resposta são obrigatórios
+ou podem ser nulos, está em [docs/openapi.json](docs/openapi.json) (também servido em
+`/v3/api-docs`); um teste confere as respostas reais contra ele. Operadores veem quem iniciou cada
+transação (`initiatedBy`); clientes, não. Os limites de texto contam caracteres (code points
+Unicode), então um emoji conta como um. Toda mudança também é publicada no Kafka: veja
+[docs/events.md](docs/events.md).
 
 Exemplo de erro (os campos e textos da API são em inglês):
 
@@ -100,7 +104,8 @@ Exemplo de erro (os campos e textos da API são em inglês):
 ## Testes
 
 ```bash
-./gradlew check     # precisa de Docker: formatação, 270+ testes, regras de arquitetura, cobertura ≥ 85%
+./gradlew check     # precisa de Docker: formatação, 320+ testes, regras de arquitetura, cobertura ≥ 85%
+./gradlew pitest    # teste de mutação do domínio; falha abaixo de 99 %
 ```
 
 | Camada | O que roda |
@@ -111,8 +116,9 @@ Exemplo de erro (os campos e textos da API são em inglês):
 | Integração (Testcontainers) | Cada endpoint via HTTP real, com JWT RS256 real, PostgreSQL e Kafka |
 | Concorrência | Gasto duplo com 32 threads, corridas de idempotência, tempestade de transferências, corridas de reserva |
 | Proteções do banco | Triggers de append-only, trigger de balanceamento, CHECKs, estorno único |
-| Migrações | Atualização de um banco populado pela release anterior, que depois continua escrevendo |
-| Contrato da API | O documento OpenAPI servido precisa bater com [docs/openapi.json](docs/openapi.json) |
+| Migrações | Atualização de um banco populado pela release anterior, que depois continua escrevendo; `MigrationRulesTest` verifica em toda migração nova se há locks que bloqueariam o tráfego |
+| Contrato da API | O documento OpenAPI servido precisa bater com [docs/openapi.json](docs/openapi.json), e as respostas reais precisam seguir esse contrato |
+| Mutação (PIT) | 191 de 192 mutantes do domínio são mortos; o sobrevivente é equivalente |
 | Carga (k6) | [docs/load-test.md](docs/load-test.md) |
 
 ## Operação
@@ -124,11 +130,12 @@ Exemplo de erro (os campos e textos da API são em inglês):
   [runbook](docs/runbook.md).
 - **Logs:** JSON estruturado (ECS) nos containers. Toda linha traz `traceId` / `spanId`.
 - **Jobs** (seguros em todas as réplicas): relay do outbox, expiração de reservas, reconciliação e
-  limpezas por retenção.
+  limpezas por retenção (em lotes limitados, então um acúmulo sempre é escoado).
 - **Auditoria:** as consultas de "quem fez o quê" estão no
   [runbook](docs/runbook.md#audit-who-did-what).
-- **Cadeia de suprimentos:** o CI escaneia a imagem do container com o Trivy e falha em
-  vulnerabilidades HIGH ou CRITICAL que tenham correção.
+- **Cadeia de suprimentos:** toda action do CI e toda imagem base estão fixadas por um hash
+  imutável (o Dependabot as mantém atualizadas), e o CI escaneia a imagem do container com o Trivy e
+  falha em vulnerabilidades HIGH ou CRITICAL que tenham correção.
 
 ## Estrutura do projeto
 

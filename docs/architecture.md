@@ -184,4 +184,6 @@ catalog is in [events.md](events.md).
 | Events are never lost | Transactional outbox; at-least-once relay |
 | Drift is detected | Reconciliation job (G1–G4) → `ledger.reconciliation.mismatches` alert |
 | Every movement has an author | `Actor` required by every transaction factory and hold transition; append-only `initiated_by`; `CHECK` on `closed_by` (ADR-0007) |
-| The API does not drift unnoticed | `OpenApiContractIT` pins the served document to `docs/openapi.json` |
+| The API does not drift unnoticed | `OpenApiContractIT` pins the served document to `docs/openapi.json`; `ContractConformanceIT` checks real responses against it |
+| Monitoring cannot go quiet | Reconciliation and relay export when they last completed; `Ledger*Stalled` alerts |
+| A request cannot exhaust memory | `RequestBodyLimit` refuses bodies over 64 KB (413) before reading them |

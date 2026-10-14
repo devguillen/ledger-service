@@ -28,7 +28,8 @@ ArchUnit · k6 · GitHub Actions.
 | Silent drift | Reconciliation job re-derives all invariants and exports a gauge that alerts | `ReconciliationIT` corrupts a balance and expects the alarm |
 | "Who moved this money?" | Every transaction records who initiated it and every hold who authorized and closed it; the domain cannot build one without an author ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT` |
 | A deploy breaks replicas still on the previous version | Migrations only expand: defaults and a compatibility trigger for the previous version, indexes built `CONCURRENTLY`, constraints added `NOT VALID` and validated later ([runbook](docs/runbook.md#releases-with-migrations)) | `MigrationUpgradeIT` upgrades a populated database, then keeps writing the old way |
-| Overload turns into a pile-up | Lock and statement timeouts answer `503 TEMPORARILY_UNAVAILABLE` fast; a retry with the same `Idempotency-Key` is safe | `BackPressureApiIT` |
+| Overload turns into a pile-up | Lock and statement timeouts answer `503 TEMPORARILY_UNAVAILABLE` fast; a retry with the same `Idempotency-Key` is safe; bodies over 64 KB are refused with `413` before they are read | `BackPressureApiIT`, `RequestBodyLimitApiIT` |
+| The safety net fails quietly | Reconciliation and the outbox relay export when they last completed, and alerts fire when they stop; a gauge never shows a healthy 0 it did not measure | `MicrometerLedgerMetricsTest`, `OutboxBacklogTest` |
 | The API drifts unnoticed | The OpenAPI contract is versioned in [docs/openapi.json](docs/openapi.json); any change is a reviewable diff | `OpenApiContractIT` |
 
 Architecture diagrams: [docs/architecture.md](docs/architecture.md). Design spec and
@@ -78,9 +79,11 @@ request's `traceId`.
 | `POST /v1/transactions/{id}/reversal` | operator | Compensating transaction; at most once |
 | `POST /v1/holds` · `POST /v1/holds/{id}/capture` · `POST /v1/holds/{id}/void` · `GET /v1/holds/{id}` | operator | Two-phase reservation: authorize → capture (partial allowed) / void / expire |
 
-The full contract, with every status code, is [docs/openapi.json](docs/openapi.json) (also served
-at `/v3/api-docs`). Operators see who initiated each transaction (`initiatedBy`); customers do not.
-Every change is also published to Kafka: see [docs/events.md](docs/events.md).
+The full contract, with every status code and which response fields are required or nullable, is
+[docs/openapi.json](docs/openapi.json) (also served at `/v3/api-docs`); a test checks real responses
+against it. Operators see who initiated each transaction (`initiatedBy`); customers do not. Text
+limits count characters (Unicode code points), so an emoji counts as one. Every change is also
+published to Kafka: see [docs/events.md](docs/events.md).
 
 ```json
 {
@@ -96,7 +99,8 @@ Every change is also published to Kafka: see [docs/events.md](docs/events.md).
 ## Test it
 
 ```bash
-./gradlew check     # needs Docker: formatting, 270+ tests, architecture rules, coverage ≥ 85%
+./gradlew check     # needs Docker: formatting, 320+ tests, architecture rules, coverage ≥ 85%
+./gradlew pitest    # mutation testing of the domain; fails below 99 %
 ```
 
 | Layer | What runs |
@@ -107,8 +111,9 @@ Every change is also published to Kafka: see [docs/events.md](docs/events.md).
 | Integration (Testcontainers) | Every endpoint over real HTTP with real RS256 JWTs, PostgreSQL and Kafka |
 | Concurrency | 32-thread double spends, idempotency races, transfer storms, hold races |
 | Database guards | Append-only triggers, balance trigger, CHECKs, single reversal |
-| Migrations | Upgrade of a database populated by the previous release, which then keeps writing |
-| API contract | The served OpenAPI document must match [docs/openapi.json](docs/openapi.json) |
+| Migrations | Upgrade of a database populated by the previous release, which then keeps writing; `MigrationRulesTest` lints every new migration for locks that would block traffic |
+| API contract | The served OpenAPI document must match [docs/openapi.json](docs/openapi.json), and real responses must conform to it |
+| Mutation (PIT) | 191 of 192 mutants of the domain are killed; the survivor is equivalent |
 | Load (k6) | [docs/load-test.md](docs/load-test.md) |
 
 ## Operate it
@@ -119,10 +124,12 @@ Every change is also published to Kafka: see [docs/events.md](docs/events.md).
 - **Alerts:** [ops/prometheus/alerts.yml](ops/prometheus/alerts.yml). Each alert links to the
   [runbook](docs/runbook.md).
 - **Logs:** structured ECS JSON in containers. Every line carries `traceId` / `spanId`.
-- **Jobs** (safe on every replica): outbox relay, hold expiry, reconciliation, retention purges.
+- **Jobs** (safe on every replica): outbox relay, hold expiry, reconciliation, retention purges
+  (in bounded batches, so a backlog always drains).
 - **Audit:** "who did what" queries are in the [runbook](docs/runbook.md#audit-who-did-what).
-- **Supply chain:** CI scans the container image with Trivy and fails on fixable HIGH or CRITICAL
-  vulnerabilities.
+- **Supply chain:** every CI action and base image is pinned to an immutable digest (Dependabot
+  keeps them current), and CI scans the container image with Trivy and fails on fixable HIGH or
+  CRITICAL vulnerabilities.
 
 ## Project layout
 
