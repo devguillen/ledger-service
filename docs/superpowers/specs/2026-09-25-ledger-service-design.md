@@ -237,8 +237,9 @@ Errors use `application/problem+json` (RFC 9457).
 - **Authentication failures:**
   - A missing or invalid token → `401 UNAUTHENTICATED`. Invalid includes a
     missing, blank, over-255-character or control-character `sub`, the reserved
-    `sub` `system`, and an audience that does not name this service (amended in
-    the polish round).
+    subjects `system` and `unknown` (the actors the service records for itself),
+    an audience that does not name this service, and a token without `exp`
+    (amended in the polish and hardening rounds).
   - A missing scope → `403 ACCESS_DENIED`.
   - These two codes are web-level and are not part of the domain's `ErrorCode`.
 - **Free text** (`description`, `reason`) must not contain control characters
@@ -291,7 +292,10 @@ Every problem body includes `code` and `traceId`.
   `authorizedBy`, `capturedBy`, `voidedBy`). The catalog is `docs/events.md`
   (amended in the polish round).
 - Published rows older than 7 days are purged.
-- **Metric:** `ledger.outbox.pending` (gauge).
+- **Metrics:** `ledger.outbox.pending`, `ledger.outbox.oldest.age` (how long
+  the head of the queue has waited) and `ledger.outbox.observed.timestamp` (when
+  the relay last ran), all as observed by each replica (amended in the polish and
+  hardening rounds).
 
 ## 8. Security
 
@@ -313,16 +317,23 @@ Every problem body includes `code` and `traceId`.
 ## 9. Observability and operations
 
 - **Metrics:** HTTP server metrics, `ledger.transactions.posted{type}`,
-  `ledger.holds{event}`, `ledger.outbox.pending`, and
-  `ledger.reconciliation.mismatches`.
+  `ledger.holds{event}`, `ledger.outbox.pending`, `ledger.outbox.oldest.age`,
+  `ledger.outbox.observed.timestamp`, `ledger.reconciliation.mismatches` and
+  `ledger.reconciliation.completed.timestamp`. A gauge that has not been
+  measured on a replica yet reports NaN, never a healthy 0 (amended in the
+  polish and hardening rounds).
 - **Grafana:** a dashboard is provisioned in compose.
 - **Logs:** structured JSON (ECS) in the container, with `traceId` and `spanId`.
 - **Tracing:** Micrometer Tracing with OpenTelemetry (W3C propagation). The trace
   id appears in every log line and in every problem response body (`traceId`).
 - **Reconciliation job:** scheduled; checks G1–G4, logs every mismatch at ERROR,
-  and sets the mismatch gauge.
+  and sets the mismatch gauge and its completion time. Replicas take turns: one
+  run per interval, claimed in `job_runs`; each check has its own statement
+  timeout (amended in the hardening round).
 - **Scheduled jobs:** outbox relay, hold expiry, reconciliation, and cleanup.
-  Every job is safe on multiple instances (row locks / SKIP LOCKED, or read-only).
+  Every job is safe on multiple instances (row locks / SKIP LOCKED, an advisory
+  lock for the relay, a claimed run for reconciliation, or read-only). Cleanups
+  delete in bounded batches.
 - **Probes:** liveness and readiness.
 - **Shutdown:** graceful.
 

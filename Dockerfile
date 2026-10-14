@@ -1,7 +1,8 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
 # Base images are pinned by digest (Dependabot keeps them current), so a moved tag cannot change
-# what ships.
+# what ships. The syntax line above pins the BuildKit frontend the same way; Dependabot does not
+# update it, so bump it by hand when moving to a newer dockerfile syntax.
 
 # ---- build: compile and package with the pinned Gradle wrapper ----
 FROM eclipse-temurin:25-jdk@sha256:63f965b560b905c9633218330ac3516304b526a74fdc323a504b05c06e712c30 AS build

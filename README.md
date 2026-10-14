@@ -114,6 +114,7 @@ published to Kafka: see [docs/events.md](docs/events.md).
 | Migrations | Upgrade of a database populated by the previous release, which then keeps writing; `MigrationRulesTest` lints every new migration for locks that would block traffic |
 | API contract | The served OpenAPI document must match [docs/openapi.json](docs/openapi.json), and real responses must conform to it |
 | Mutation (PIT) | 191 of 192 mutants of the domain are killed; the survivor is equivalent |
+| Alert rules (promtool) | The alerts fire when they should, and stay quiet through a deploy |
 | Load (k6) | [docs/load-test.md](docs/load-test.md) |
 
 ## Operate it
@@ -124,8 +125,9 @@ published to Kafka: see [docs/events.md](docs/events.md).
 - **Alerts:** [ops/prometheus/alerts.yml](ops/prometheus/alerts.yml). Each alert links to the
   [runbook](docs/runbook.md).
 - **Logs:** structured ECS JSON in containers. Every line carries `traceId` / `spanId`.
-- **Jobs** (safe on every replica): outbox relay, hold expiry, reconciliation, retention purges
-  (in bounded batches, so a backlog always drains).
+- **Jobs** (safe on every replica): outbox relay (one publisher at a time), hold expiry,
+  reconciliation (one replica per interval) and retention purges (in bounded batches, so a backlog
+  always drains).
 - **Audit:** "who did what" queries are in the [runbook](docs/runbook.md#audit-who-did-what).
 - **Supply chain:** every CI action and base image is pinned to an immutable digest (Dependabot
   keeps them current), and CI scans the container image with Trivy and fails on fixable HIGH or

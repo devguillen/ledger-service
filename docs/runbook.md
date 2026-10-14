@@ -216,7 +216,10 @@ Every transaction records who initiated it, and every hold records who authorize
 - Migrations run on startup (Flyway) and are forward-only. Never edit a released `V*.sql`; add a
   new one.
 - Replicas can roll one at a time. All jobs are safe with several replicas: the relay takes an
-  advisory lock, the sweeper uses `SKIP LOCKED`, and the others are read-only or idempotent.
+  advisory lock, the sweeper uses `SKIP LOCKED`, reconciliation is claimed one run at a time, and
+  the purges skip rows another replica is deleting.
+- While a rollout from a version older than the advisory lock is in progress, old replicas still
+  relay too, so per-aggregate event order is guaranteed again once the last old replica is gone.
 - Shutdown is graceful (up to 20 s) so in-flight requests finish. Readiness turns DOWN first.
 
 ### Releases with migrations

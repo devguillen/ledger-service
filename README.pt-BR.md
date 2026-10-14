@@ -119,6 +119,7 @@ Exemplo de erro (os campos e textos da API são em inglês):
 | Migrações | Atualização de um banco populado pela release anterior, que depois continua escrevendo; `MigrationRulesTest` verifica em toda migração nova se há locks que bloqueariam o tráfego |
 | Contrato da API | O documento OpenAPI servido precisa bater com [docs/openapi.json](docs/openapi.json), e as respostas reais precisam seguir esse contrato |
 | Mutação (PIT) | 191 de 192 mutantes do domínio são mortos; o sobrevivente é equivalente |
+| Regras de alerta (promtool) | Os alertas disparam quando devem e ficam quietos durante um deploy |
 | Carga (k6) | [docs/load-test.md](docs/load-test.md) |
 
 ## Operação
@@ -129,8 +130,9 @@ Exemplo de erro (os campos e textos da API são em inglês):
 - **Alertas:** [ops/prometheus/alerts.yml](ops/prometheus/alerts.yml). Cada alerta aponta para o
   [runbook](docs/runbook.md).
 - **Logs:** JSON estruturado (ECS) nos containers. Toda linha traz `traceId` / `spanId`.
-- **Jobs** (seguros em todas as réplicas): relay do outbox, expiração de reservas, reconciliação e
-  limpezas por retenção (em lotes limitados, então um acúmulo sempre é escoado).
+- **Jobs** (seguros em todas as réplicas): relay do outbox (um publicador por vez), expiração de
+  reservas, reconciliação (uma réplica por intervalo) e limpezas por retenção (em lotes limitados,
+  então um acúmulo sempre é escoado).
 - **Auditoria:** as consultas de "quem fez o quê" estão no
   [runbook](docs/runbook.md#audit-who-did-what).
 - **Cadeia de suprimentos:** toda action do CI e toda imagem base estão fixadas por um hash
