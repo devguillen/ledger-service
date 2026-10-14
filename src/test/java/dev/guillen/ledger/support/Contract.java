@@ -40,6 +40,23 @@ public final class Contract {
         .as(operationName + " documents status " + response.status())
         .isFalse();
 
+    documented
+        .path("headers")
+        .properties()
+        .forEach(
+            header -> {
+              if (header.getValue().path("required").asBoolean(false)) {
+                assertThat(response.headers().getFirst(header.getKey()))
+                    .as(
+                        operationName
+                            + " "
+                            + response.status()
+                            + " sends header "
+                            + header.getKey())
+                    .isNotNull();
+              }
+            });
+
     JsonNode content = documented.path("content");
     if (content.isMissingNode() || content.isEmpty()) {
       assertThat(response.body().isEmpty()).as(operationName + " has no documented body").isTrue();
@@ -77,6 +94,9 @@ public final class Contract {
       return;
     }
     String actual = typeOf(value);
+    if (actual.equals("integer") && types.contains("number")) {
+      actual = "number"; // JSON Schema: every integer is a number
+    }
     if (!types.isEmpty() && !types.contains(actual)) {
       violations.add(at + " is " + actual + ", but its type is " + types);
       return;

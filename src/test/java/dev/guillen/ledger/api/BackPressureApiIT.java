@@ -3,6 +3,7 @@ package dev.guillen.ledger.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.guillen.ledger.support.Api;
+import dev.guillen.ledger.support.Contract;
 import dev.guillen.ledger.support.IntegrationTest;
 import dev.guillen.ledger.support.TestJwts;
 import java.time.Duration;
@@ -13,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -55,6 +57,7 @@ class BackPressureApiIT extends IntegrationTest {
     assertThat(blocked.status()).isEqualTo(503);
     assertThat(blocked.code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
     assertThat(blocked.headers().getFirst("Retry-After")).isEqualTo("1");
+    Contract.assertConforms(HttpMethod.POST, "/v1/withdrawals", blocked);
     assertThat(waited).isLessThan(Duration.ofSeconds(8));
 
     Api.Response retry = api().post("/v1/withdrawals", alice, "retry-after-lock", body);

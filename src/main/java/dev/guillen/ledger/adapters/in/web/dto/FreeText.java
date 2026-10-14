@@ -6,8 +6,11 @@ package dev.guillen.ledger.adapters.in.web.dto;
  */
 public final class FreeText {
 
-  /** No control characters (Cc) and no unpaired UTF-16 surrogates (Cs). */
-  public static final String PATTERN = "[^\\p{Cc}\\p{Cs}]*";
+  /**
+   * No control characters (Cc) and no unpaired UTF-16 surrogates (Cs). Anchored, because JSON
+   * Schema searches a pattern while Bean Validation matches it against the whole value.
+   */
+  public static final String PATTERN = "^[^\\p{Cc}\\p{Cs}]*$";
 
   public static final String MESSAGE = "must not contain control characters or unpaired surrogates";
 

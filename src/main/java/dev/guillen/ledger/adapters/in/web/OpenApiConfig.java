@@ -268,10 +268,14 @@ class OpenApiConfig {
   }
 
   private static ApiResponse problem(String operationId, HttpStatus status) {
+    String meaning = status == CONFLICT ? CONFLICT_MEANING.get(operationId) : MEANING.get(status);
+    if (meaning == null) {
+      throw new IllegalStateException(
+          "Describe what " + status.value() + " means for operation " + operationId);
+    }
     ApiResponse response =
         new ApiResponse()
-            .description(
-                status == CONFLICT ? CONFLICT_MEANING.get(operationId) : MEANING.get(status))
+            .description(meaning)
             .content(
                 new Content()
                     .addMediaType(
@@ -280,7 +284,8 @@ class OpenApiConfig {
                             .schema(new Schema<>().$ref("#/components/schemas/" + PROBLEM))));
     if (status == SERVICE_UNAVAILABLE) {
       response.addHeaderObject(
-          HttpHeaders.RETRY_AFTER, header("Seconds to wait before retrying", new IntegerSchema()));
+          HttpHeaders.RETRY_AFTER,
+          header("Seconds to wait before retrying", new IntegerSchema()).required(true));
     }
     return response;
   }
@@ -298,7 +303,8 @@ class OpenApiConfig {
     if (status.equals("201")) {
       response.addHeaderObject(
           HttpHeaders.LOCATION,
-          header("Where to read the created resource", new StringSchema().format("uri-reference")));
+          header("Where to read the created resource", new StringSchema().format("uri-reference"))
+              .required(true));
     }
   }
 

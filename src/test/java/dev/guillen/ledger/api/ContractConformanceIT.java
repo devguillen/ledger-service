@@ -1,5 +1,6 @@
 package dev.guillen.ledger.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.POST;
 
@@ -87,6 +88,12 @@ class ContractConformanceIT extends IntegrationTest {
                     "description",
                     "rent"));
     Contract.assertConforms(POST, "/v1/transfers", transfer);
+    Map<String, Object> retried =
+        Map.of("sourceAccountId", from, "destinationAccountId", to, "amount", 1, "currency", "BRL");
+    api().post("/v1/transfers", alice, "retried-transfer", retried);
+    Api.Response replay = api().post("/v1/transfers", alice, "retried-transfer", retried);
+    assertThat(replay.replayed()).isTrue();
+    Contract.assertConforms(POST, "/v1/transfers", replay);
     Contract.assertConforms(POST, "/v1/withdrawals", api().withdraw(alice, from, 50, "BRL"));
 
     String path = "/v1/transactions/" + transfer.id();
