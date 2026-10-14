@@ -7,6 +7,7 @@ import static dev.guillen.ledger.domain.Fixtures.settlement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
@@ -102,5 +103,40 @@ class AccountTest {
     org.assertj.core.api.Assertions.assertThatExceptionOfType(ArithmeticException.class)
         .isThrownBy(() -> account.applyPosting(100));
     assertThat(account.balance()).isEqualTo(Long.MAX_VALUE - 10);
+  }
+
+  @Test
+  void aDebitMayUseExactlyTheAvailableFunds() {
+    Account account = customer("alice", CurrencyCode.BRL, 100, 30);
+
+    account.applyPosting(-70);
+
+    assertThat(account.balance()).isEqualTo(30);
+    assertThat(account.availableBalance()).isZero();
+  }
+
+  @Test
+  void anOverdraftNamesTheDebitAsAPositiveAmount() {
+    Account account = customer(CurrencyCode.BRL, 100);
+
+    assertThatThrownBy(() -> account.applyPosting(-101))
+        .hasMessageEndingWith("insufficient available funds for a debit of 101");
+  }
+
+  @Test
+  void aHoldMayReserveExactlyTheAvailableFunds() {
+    Account account = customer("alice", CurrencyCode.BRL, 100, 40);
+
+    account.placeHold(60);
+
+    assertThat(account.availableBalance()).isZero();
+  }
+
+  @Test
+  void aCustomerAccountKnowsItsOwner() {
+    Account account =
+        Account.openCustomer(new AccountId(UUID.randomUUID()), "alice", CurrencyCode.BRL, NOW);
+
+    assertThat(account.ownerId()).isEqualTo("alice");
   }
 }

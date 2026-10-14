@@ -15,7 +15,9 @@ import dev.guillen.ledger.domain.Actor;
 import dev.guillen.ledger.domain.CurrencyCode;
 import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.account.Account;
+import dev.guillen.ledger.domain.hold.HoldId;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class LedgerTransactionTest {
@@ -281,5 +283,40 @@ class LedgerTransactionTest {
   private LedgerTransaction newTx(List<Posting> postings) {
     return new LedgerTransaction(
         txId(), TransactionType.TRANSFER, CurrencyCode.BRL, postings, null, null, ACTOR, NOW);
+  }
+
+  @Test
+  void theSettlementAccountCannotSendATransfer() {
+    assertRejected(
+        () -> LedgerTransaction.transfer(txId(), ACTOR, settlementBrl, bob, brl(1), null, NOW),
+        ErrorCode.INVALID_ACCOUNT_TYPE);
+  }
+
+  @Test
+  void aWithdrawalPaysOutOnlyToTheSettlementAccount() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> LedgerTransaction.withdrawal(txId(), ACTOR, alice, bob, brl(1), null, NOW));
+  }
+
+  @Test
+  void withdrawalCurrencyMustMatchTheAccount() {
+    var dollars = customer("dave", CurrencyCode.USD, 100, 0);
+
+    assertRejected(
+        () ->
+            LedgerTransaction.withdrawal(txId(), ACTOR, dollars, settlementBrl, brl(1), null, NOW),
+        ErrorCode.CURRENCY_MISMATCH);
+  }
+
+  @Test
+  void aCaptureCannotMoveMoneyBetweenCurrencies() {
+    var dollars = customer("dave", CurrencyCode.USD, 0, 0);
+
+    assertRejected(
+        () ->
+            LedgerTransaction.holdCapture(
+                txId(), ACTOR, alice, dollars, brl(1), new HoldId(UUID.randomUUID()), NOW),
+        ErrorCode.CURRENCY_MISMATCH);
   }
 }

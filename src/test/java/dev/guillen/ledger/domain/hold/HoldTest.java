@@ -332,4 +332,15 @@ class HoldTest {
   private static HoldId holdId() {
     return new HoldId(UUID.randomUUID());
   }
+
+  @Test
+  void aSingleCentCanBeCaptured() {
+    Hold hold = Hold.authorize(holdId(), ACTOR, payer, merchant, brl(4_000), ONE_HOUR, NOW);
+
+    var tx = hold.capture(ACTOR, 1, txId(), payer, merchant, NOW.plusSeconds(1));
+
+    assertThat(hold.capturedAmount()).isEqualTo(1);
+    assertThat(tx.postings())
+        .containsExactly(new Posting(payer.id(), -1), new Posting(merchant.id(), 1));
+  }
 }

@@ -77,4 +77,11 @@ class UuidV7Test {
 
     assertThat(seen).hasSize(10_000);
   }
+
+  @Test
+  void acceptsEveryTimestampThatFitsIn48Bits() {
+    assertThat(UuidV7.from(0, 0, random).getMostSignificantBits() >>> 16).isZero();
+    assertThat(UuidV7.from((1L << 48) - 1, 0, random).getMostSignificantBits() >>> 16)
+        .isEqualTo((1L << 48) - 1);
+  }
 }

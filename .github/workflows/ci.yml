@@ -32,6 +32,10 @@ jobs:
       - name: ./gradlew check
         run: ./gradlew check --no-daemon
 
+      # Mutation testing of the domain (PIT): fails below the threshold in build.gradle.kts.
+      - name: ./gradlew pitest
+        run: ./gradlew pitest --no-daemon
+
       - name: Upload test and coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -40,6 +44,7 @@ jobs:
           path: |
             build/reports/tests/test
             build/reports/jacoco/test
+            build/reports/pitest
           retention-days: 14
 
   image:

@@ -4,6 +4,7 @@ plugins {
     id("org.springframework.boot") version "4.1.1"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.diffplug.spotless") version "8.10.2"
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 group = "dev.guillen"
@@ -106,6 +107,26 @@ tasks.jacocoTestCoverageVerification {
 
 tasks.check {
     dependsOn(tasks.jacocoTestCoverageVerification)
+}
+
+// Mutation testing of the domain: every rule about money has a test that notices if it changes.
+// Run with ./gradlew pitest (CI does); the report is in build/reports/pitest.
+pitest {
+    pitestVersion = "1.30.1"
+    junit5PluginVersion = "1.2.3"
+    // The build already declares the JUnit Platform launcher (JUnit 6); the plugin would add a
+    // JUnit 5 one, which cannot run JUnit 6 tests.
+    addJUnitPlatformLauncher = false
+    targetClasses = setOf("dev.guillen.ledger.domain.*")
+    targetTests = setOf("dev.guillen.ledger.domain.*")
+    // Property tests draw random inputs; PIT needs repeatable runs.
+    excludedTestClasses = setOf("dev.guillen.ledger.domain.LedgerInvariantsProperties")
+    threads = 4
+    outputFormats = setOf("HTML", "XML")
+    timestampedReports = false
+    // 191 of 192 mutants are killed. The survivor turns "signedAmount < 0" into "<= 0" in
+    // Account.checkCanApply, which only differs for a posting of 0, and postings are never 0.
+    mutationThreshold = 99
 }
 
 spotless {

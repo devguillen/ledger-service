@@ -28,4 +28,14 @@ class ActorTest {
     assertThatIllegalArgumentException().isThrownBy(() -> new Actor(" "));
     assertThatIllegalArgumentException().isThrownBy(() -> new Actor("x".repeat(256)));
   }
+
+  @Test
+  void aSubjectMayUseTheFullLength() {
+    assertThat(new Actor("x".repeat(255)).subject()).hasSize(255);
+  }
+
+  @Test
+  void anActorPrintsAsItsSubject() {
+    assertThat(new Actor("operator-7")).hasToString("operator-7");
+  }
 }
