@@ -6,8 +6,10 @@ import dev.guillen.ledger.application.reconciliation.Mismatch;
 import dev.guillen.ledger.application.reconciliation.ReconciliationReport;
 import dev.guillen.ledger.application.reconciliation.ReconciliationService;
 import dev.guillen.ledger.support.IntegrationTest;
+import dev.guillen.ledger.support.MutableClock;
 import dev.guillen.ledger.support.TestJwts;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +20,16 @@ class ReconciliationIT extends IntegrationTest {
   @Autowired ReconciliationService reconciliation;
   @Autowired JdbcClient jdbc;
   @Autowired MeterRegistry meters;
+  @Autowired MutableClock clock;
+
+  /** Replicas share the work: a run that was just done is not repeated by the next one. */
+  @Test
+  void aRunThatWasJustDoneIsNotRepeated() {
+    clock.advance(Duration.ofHours(2)); // whatever an earlier test claimed is long over
+
+    assertThat(reconciliation.reconcileIfDue()).isPresent();
+    assertThat(reconciliation.reconcileIfDue()).isEmpty();
+  }
 
   @Test
   void aConsistentLedgerReconcilesCleanly() {

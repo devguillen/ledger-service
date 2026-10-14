@@ -96,7 +96,7 @@ public class OutboxRelay {
         transactions.execute(
             status -> {
               int count = isTheOnlyRelay() ? publish(claimBatch()) : 0;
-              backlog.observed(countPending()); // sees this run's own updates
+              backlog.observed(countPending(), oldestPending()); // sees this run's own updates
               return count;
             });
     return published == null ? 0 : published;
@@ -238,6 +238,21 @@ public class OutboxRelay {
     return jdbc.sql("SELECT count(*) FROM outbox_events WHERE published_at IS NULL")
         .query(Long.class)
         .single();
+  }
+
+  /** When the event at the head of the queue was written; null when nothing is pending. */
+  private Instant oldestPending() {
+    return jdbc.sql(
+            """
+            SELECT created_at FROM outbox_events
+            WHERE published_at IS NULL
+            ORDER BY seq NULLS FIRST, created_at, id
+            LIMIT 1
+            """)
+        .query(OffsetDateTime.class)
+        .optional()
+        .map(OffsetDateTime::toInstant)
+        .orElse(null);
   }
 
   private static Row map(ResultSet rs, int rowNum) throws SQLException {

@@ -1,6 +1,7 @@
 package dev.guillen.ledger.application.housekeeping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import dev.guillen.ledger.application.idempotency.IdempotencyRecord;
 import dev.guillen.ledger.application.idempotency.ResourceType;
@@ -41,6 +42,15 @@ class HousekeepingServiceTest {
 
     assertThat(housekeeping.purgeExpiredIdempotencyKeys()).isZero();
     assertThat(keys.batches).containsExactly(0);
+  }
+
+  @Test
+  void aBatchSizeBelowOneIsRefused() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                new HousekeepingService(
+                    new ExpiredKeys(0), Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofHours(24), 0));
   }
 
   /** Holds {@code remaining} expired keys and records each batch it was asked to delete. */

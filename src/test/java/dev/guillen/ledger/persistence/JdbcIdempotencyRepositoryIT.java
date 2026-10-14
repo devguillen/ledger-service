@@ -22,6 +22,7 @@ class JdbcIdempotencyRepositoryIT extends IntegrationTest {
 
   @Autowired IdempotencyRepository repository;
   @Autowired TransactionRunner runner;
+  @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
   private final String caller = "caller-" + UUID.randomUUID();
   private final Instant now = Instant.parse("2026-06-01T10:00:00Z");
@@ -68,6 +69,7 @@ class JdbcIdempotencyRepositoryIT extends IntegrationTest {
   @Test
   void purgeDeletesAtMostOneBatchOldestFirst() {
     Instant cutoff = Instant.parse("1991-01-01T00:00:00Z");
+    repository.deleteCreatedBefore(cutoff, Integer.MAX_VALUE); // keys other tests left behind
     repository.tryInsert(caller, "oldest", fingerprint('d'), Instant.parse("1990-01-01T00:00:01Z"));
     repository.tryInsert(caller, "older", fingerprint('d'), Instant.parse("1990-01-01T00:00:02Z"));
     repository.tryInsert(caller, "old", fingerprint('d'), Instant.parse("1990-01-01T00:00:03Z"));
@@ -85,6 +87,7 @@ class JdbcIdempotencyRepositoryIT extends IntegrationTest {
   @Test
   void concurrentPurgesShareTheWork() throws Exception {
     Instant cutoff = Instant.parse("1981-01-01T00:00:00Z");
+    repository.deleteCreatedBefore(cutoff, Integer.MAX_VALUE); // keys other tests left behind
     for (int i = 0; i < 6; i++) {
       repository.tryInsert(
           caller,
@@ -114,6 +117,42 @@ class JdbcIdempotencyRepositoryIT extends IntegrationTest {
     }
     for (int i = 0; i < 6; i++) {
       assertThat(repository.find(caller, "ancient-" + i)).isEmpty();
+    }
+  }
+
+  /** A key another purge is deleting right now is skipped, not waited for. */
+  @Test
+  void aPurgeSkipsKeysThatAnotherPurgeHasLocked() throws Exception {
+    Instant cutoff = Instant.parse("1971-01-01T00:00:00Z");
+    repository.deleteCreatedBefore(cutoff, Integer.MAX_VALUE); // keys other tests left behind
+    repository.tryInsert(caller, "busy", fingerprint('f'), Instant.parse("1970-01-01T00:00:01Z"));
+    repository.tryInsert(caller, "free", fingerprint('f'), Instant.parse("1970-01-01T00:00:02Z"));
+    var locked = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    CompletableFuture<Void> otherPurge =
+        CompletableFuture.runAsync(
+            () ->
+                runner.inTransaction(
+                    () -> {
+                      jdbc.sql(
+                              "SELECT 1 FROM idempotency_keys"
+                                  + " WHERE caller_id = ? AND idempotency_key = 'busy' FOR UPDATE")
+                          .param(caller)
+                          .query(Integer.class)
+                          .single();
+                      locked.countDown();
+                      await(release);
+                      return null;
+                    }));
+    assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+    try {
+      assertThat(repository.deleteCreatedBefore(cutoff, 10)).isEqualTo(1);
+      assertThat(repository.find(caller, "free")).isEmpty();
+      assertThat(repository.find(caller, "busy")).isPresent();
+    } finally {
+      release.countDown();
+      otherPurge.get(10, TimeUnit.SECONDS);
+      repository.deleteCreatedBefore(cutoff, 10);
     }
   }
 

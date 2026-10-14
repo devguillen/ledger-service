@@ -3,24 +3,55 @@ package dev.guillen.ledger.application.reconciliation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.guillen.ledger.application.port.JobRuns;
 import dev.guillen.ledger.application.port.LedgerMetrics;
 import dev.guillen.ledger.application.port.ReconciliationQueries;
 import dev.guillen.ledger.domain.transaction.TransactionType;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class ReconciliationServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-10-14T12:00:00Z");
 
+  private static final Duration EVERY = Duration.ofMinutes(5);
+  private static final Duration ABANDON_AFTER = Duration.ofHours(1);
+
   private final RecordingMetrics metrics = new RecordingMetrics();
   private final StubQueries queries = new StubQueries();
+  private final StubRuns runs = new StubRuns();
   private final ReconciliationService service =
-      new ReconciliationService(queries, metrics, Clock.fixed(NOW, ZoneOffset.UTC));
+      new ReconciliationService(
+          queries, metrics, runs, Clock.fixed(NOW, ZoneOffset.UTC), EVERY, ABANDON_AFTER);
+
+  /** Every replica tries; only the one that gets the run reconciles. */
+  @Test
+  void reconcilesOnlyWhenThisReplicaGetsTheRun() {
+    runs.granted = false;
+    assertThat(service.reconcileIfDue()).isEmpty();
+    assertThat(metrics.completions).isEmpty();
+
+    runs.granted = true;
+    assertThat(service.reconcileIfDue()).isPresent();
+    assertThat(runs.asked).containsOnly(new Claim("reconciliation", NOW, EVERY, ABANDON_AFTER));
+    assertThat(runs.finished).containsExactly(NOW);
+  }
+
+  /** A failed run is over too: the next replica need not wait for it to be presumed dead. */
+  @Test
+  void aRunIsMarkedFinishedEvenWhenItFails() {
+    runs.granted = true;
+    queries.failure = new IllegalStateException("canceling statement due to statement timeout");
+
+    assertThatThrownBy(service::reconcileIfDue).isSameAs(queries.failure);
+    assertThat(runs.finished).containsExactly(NOW);
+  }
 
   @Test
   void aFinishedRunReportsItsMismatchesAndWhenItFinished() {
@@ -43,6 +74,27 @@ class ReconciliationServiceTest {
   }
 
   private record Completion(int mismatches, Instant at) {}
+
+  private record Claim(String job, Instant now, Duration every, Duration abandonAfter) {}
+
+  private static final class StubRuns implements JobRuns {
+
+    boolean granted;
+    final List<Claim> asked = new ArrayList<>();
+    final List<Instant> finished = new ArrayList<>();
+
+    @Override
+    public Optional<Instant> tryStart(
+        String job, Instant now, Duration every, Duration abandonAfter) {
+      asked.add(new Claim(job, now, every, abandonAfter));
+      return granted ? Optional.of(now) : Optional.empty();
+    }
+
+    @Override
+    public void finish(String job, Instant startedAt, Instant finishedAt) {
+      finished.add(finishedAt);
+    }
+  }
 
   private static final class RecordingMetrics implements LedgerMetrics {
 

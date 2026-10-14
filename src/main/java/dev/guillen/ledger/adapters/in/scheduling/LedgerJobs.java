@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Time-driven use cases. Each is safe to run on every instance at once: expiry claims holds with
- * SKIP LOCKED, reconciliation only reads, and purges are idempotent. Spring logs and suppresses a
- * failed run, so one bad run never stops the schedule.
+ * SKIP LOCKED, reconciliation only reads (and replicas take turns at it), and purges are
+ * idempotent. Spring logs and suppresses a failed run, so one bad run never stops the schedule.
  */
 @Component
 @ConditionalOnProperty(name = "ledger.jobs.enabled", havingValue = "true", matchIfMissing = true)
@@ -54,7 +54,12 @@ class LedgerJobs {
       fixedDelayString = "${ledger.jobs.reconciliation-interval:5m}",
       initialDelayString = "${ledger.jobs.reconciliation-initial-delay:30s}")
   void reconcile() {
-    var report = reconciliation.reconcile();
+    var due = reconciliation.reconcileIfDue();
+    if (due.isEmpty()) {
+      log.debug("Reconciliation skipped: another replica ran it within the interval");
+      return;
+    }
+    var report = due.get();
     if (report.clean()) {
       log.info("Reconciliation clean");
       return;

@@ -10,6 +10,7 @@ import dev.guillen.ledger.application.port.DomainEventOutbox;
 import dev.guillen.ledger.application.port.HoldRepository;
 import dev.guillen.ledger.application.port.IdGenerator;
 import dev.guillen.ledger.application.port.IdempotencyRepository;
+import dev.guillen.ledger.application.port.JobRuns;
 import dev.guillen.ledger.application.port.LedgerMetrics;
 import dev.guillen.ledger.application.port.ReconciliationQueries;
 import dev.guillen.ledger.application.port.TransactionRepository;
@@ -93,10 +94,20 @@ class ApplicationConfig {
         accounts, holds, posting, idempotency, runner, ids, outbox, metrics, clock);
   }
 
+  /**
+   * A run that has not finished is presumed dead after its four checks could each have used their
+   * whole timeout, plus one interval.
+   */
   @Bean
   ReconciliationService reconciliationService(
-      ReconciliationQueries queries, LedgerMetrics metrics, Clock clock) {
-    return new ReconciliationService(queries, metrics, clock);
+      ReconciliationQueries queries,
+      LedgerMetrics metrics,
+      JobRuns runs,
+      Clock clock,
+      @Value("${ledger.jobs.reconciliation-interval:5m}") Duration every,
+      @Value("${ledger.jobs.reconciliation-timeout:10m}") Duration checkTimeout) {
+    return new ReconciliationService(
+        queries, metrics, runs, clock, every, checkTimeout.multipliedBy(4).plus(every));
   }
 
   @Bean

@@ -84,7 +84,8 @@ class JdbcIdempotencyRepository implements IdempotencyRepository {
             USING (SELECT caller_id, idempotency_key FROM idempotency_keys
                    WHERE created_at < :cutoff
                    ORDER BY created_at
-                   LIMIT :limit) old
+                   LIMIT :limit
+                   FOR UPDATE SKIP LOCKED) old
             WHERE k.caller_id = old.caller_id AND k.idempotency_key = old.idempotency_key
             """)
         .param("cutoff", timestamp(cutoff))

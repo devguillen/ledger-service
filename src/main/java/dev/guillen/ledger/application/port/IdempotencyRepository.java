@@ -20,7 +20,8 @@ public interface IdempotencyRepository {
 
   /**
    * Deletes at most {@code limit} keys created before {@code cutoff}, oldest first, and returns how
-   * many it deleted. A bounded batch keeps each statement short however large the backlog.
+   * many it deleted. A bounded batch keeps each statement short however large the backlog; keys
+   * another purge is deleting at the same moment are skipped, not waited for.
    */
   int deleteCreatedBefore(Instant cutoff, int limit);
 }

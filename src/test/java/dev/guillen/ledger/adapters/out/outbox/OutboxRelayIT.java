@@ -152,6 +152,29 @@ class OutboxRelayIT extends IntegrationTest {
     assertThat(sender.sentEventIds).containsExactly(authorized.toString(), captured.toString());
   }
 
+  /** Every replica, publishing or not, sees how long the head of the queue has waited. */
+  @Test
+  void theAgeOfTheOldestPendingEventIsExported() {
+    drain();
+    pendingEvent(UUID.randomUUID(), UUID.randomUUID(), clock.instant().minusSeconds(600));
+    var broken =
+        relayWith(
+            record ->
+                java.util.concurrent.CompletableFuture.failedFuture(
+                    new IllegalStateException("broker unavailable")));
+
+    broken.relayBatch();
+
+    assertThat(meters.get("ledger.outbox.oldest.age").gauge().value()).isGreaterThanOrEqualTo(600);
+    drain();
+  }
+
+  @Test
+  void housekeepingRefusesABatchSizeBelowOne() {
+    org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+        .isThrownBy(() -> new OutboxHousekeeping(jdbc, 0));
+  }
+
   /** Events written before the sequence existed have no seq; they are the oldest and go first. */
   @Test
   void eventsWithoutASequenceNumberLeaveFirstInCreationOrder() {

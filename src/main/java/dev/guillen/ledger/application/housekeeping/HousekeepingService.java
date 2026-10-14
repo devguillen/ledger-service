@@ -18,6 +18,9 @@ public final class HousekeepingService {
       Clock clock,
       Duration idempotencyRetention,
       int batchSize) {
+    if (batchSize < 1) {
+      throw new IllegalArgumentException("The purge batch size must be at least 1: " + batchSize);
+    }
     this.idempotencyKeys = idempotencyKeys;
     this.clock = clock;
     this.idempotencyRetention = idempotencyRetention;

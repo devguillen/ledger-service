@@ -18,6 +18,9 @@ public class OutboxHousekeeping {
 
   OutboxHousekeeping(
       JdbcClient jdbc, @Value("${ledger.jobs.purge-batch-size:10000}") int batchSize) {
+    if (batchSize < 1) {
+      throw new IllegalArgumentException("The purge batch size must be at least 1: " + batchSize);
+    }
     this.jdbc = jdbc;
     this.batchSize = batchSize;
   }
@@ -32,7 +35,10 @@ public class OutboxHousekeeping {
     return total;
   }
 
-  /** Deletes at most {@code limit} events published before {@code cutoff}, oldest first. */
+  /**
+   * Deletes at most {@code limit} events published before {@code cutoff}, oldest first; events
+   * another purge is deleting at the same moment are skipped, not waited for.
+   */
   int purgeBatch(Instant cutoff, int limit) {
     return jdbc.sql(
             """
@@ -40,7 +46,8 @@ public class OutboxHousekeeping {
               SELECT id FROM outbox_events
               WHERE published_at < :cutoff
               ORDER BY published_at
-              LIMIT :limit)
+              LIMIT :limit
+              FOR UPDATE SKIP LOCKED)
             """)
         .param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
         .param("limit", limit)

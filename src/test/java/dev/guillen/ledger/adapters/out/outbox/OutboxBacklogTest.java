@@ -24,10 +24,26 @@ class OutboxBacklogTest {
 
   @Test
   void reportsWhatTheRelaySawAndWhen() {
-    backlog.observed(42);
+    backlog.observed(42, NOW.minusSeconds(5));
 
     assertThat(pending()).isEqualTo(42);
     assertThat(observedAt()).isEqualTo(NOW.getEpochSecond());
+  }
+
+  /** The age keeps growing between observations, so a relay that stopped shows too. */
+  @Test
+  void reportsHowLongTheOldestPendingEventHasWaited() {
+    assertThat(oldestAge()).isNaN();
+
+    backlog.observed(3, NOW.minusSeconds(600));
+    assertThat(oldestAge()).isEqualTo(600);
+
+    backlog.observed(0, null);
+    assertThat(oldestAge()).isZero();
+  }
+
+  private double oldestAge() {
+    return meters.get("ledger.outbox.oldest.age").gauge().value();
   }
 
   private double pending() {

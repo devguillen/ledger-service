@@ -25,7 +25,11 @@ spring:
       # lock in time gets a retryable 503 (safe to retry with the same Idempotency-Key).
       connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
       data-source-properties:
-        options: "-c lock_timeout=${DB_LOCK_TIMEOUT:3s} -c statement_timeout=${DB_STATEMENT_TIMEOUT:30s}"
+        # A transaction idle for a minute is ended: a session whose client vanished mid-transaction
+        # (a dead node, a network partition) would otherwise keep its locks, including the outbox
+        # relay's advisory lock, until TCP keepalive notices, which takes hours. Nothing in the
+        # service leaves a transaction idle for more than seconds.
+        options: "-c lock_timeout=${DB_LOCK_TIMEOUT:3s} -c statement_timeout=${DB_STATEMENT_TIMEOUT:30s} -c idle_in_transaction_session_timeout=${DB_IDLE_IN_TRANSACTION_TIMEOUT:60s}"
   flyway:
     # Migrations run on a connection of their own (optionally as a DDL role), outside the
     # request-path timeouts above: building an index on a large table takes minutes, and an index
