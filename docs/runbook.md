@@ -200,12 +200,18 @@ traffic, so every migration must work for both versions (`MigrationUpgradeIT` te
   - A constraint is added as `NOT VALID` and validated in a later migration.
   - A backfill runs in a migration of its own, never in the transaction of an `ALTER TABLE`.
   - Nothing rewrites a large table: no identity column, and no column with a volatile default.
-- **Timeouts.** Flyway uses its own connection (`spring.flyway.*`), not the pool. It has no
-  statement timeout, and a lock timeout of 5 s (`FLYWAY_LOCK_TIMEOUT`). DDL that cannot get its
-  lock fails and the replica restarts, instead of every request queueing behind the lock request.
-  `FLYWAY_USER` / `FLYWAY_PASSWORD` can name a role that owns the schema while the application
-  role only reads and writes rows.
-- **If an index migration fails** (lock timeout, or the replica dies mid-build), startup stops with
+- **Timeouts.** Flyway uses its own connection (`spring.flyway.*`), not the pool, so the request
+  timeouts do not apply: an index build on a large table may take minutes.
+  - A migration whose DDL takes a lock that blocks traffic (`ALTER TABLE`, `CREATE TRIGGER`)
+    starts with `SET LOCAL lock_timeout`, 5 s by default (`FLYWAY_LOCK_TIMEOUT`). Behind a long
+    transaction it fails and the replica restarts, instead of every request queueing behind the
+    lock request. The transaction rolls back, so the next start simply tries again.
+  - Index builds have no lock timeout. An index build waits for every older query in the database
+    (a reconciliation scan, for example), but while it waits it blocks no one.
+  - `MigrationRulesTest` enforces these rules on every migration after V2.
+  - `FLYWAY_USER` / `FLYWAY_PASSWORD` can name a role that owns the schema while the application
+    role only reads and writes rows.
+- **If an index migration fails** (the replica died mid-build, for example), startup stops with
   "Detected failed migration", because a file that runs outside a transaction cannot roll back.
   Each of these files starts with `DROP INDEX CONCURRENTLY IF EXISTS`, so it is safe to run again:
   delete the failed row and restart.

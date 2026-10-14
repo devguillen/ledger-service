@@ -5,7 +5,10 @@
 --
 -- Online-safe: an identity column would rewrite the table (seven days of events) while blocking
 -- every money movement. A nullable column plus a sequence default only touches the catalog, and
--- replicas of the previous version, which do not know the column, get the default.
+-- replicas of the previous version, which do not know the column, get the default. The ALTER
+-- needs an exclusive lock, so it gives up after the lock timeout rather than queue requests.
+SET LOCAL lock_timeout = '${ddlLockTimeout}';
+
 CREATE SEQUENCE outbox_events_seq;
 ALTER TABLE outbox_events ADD COLUMN seq bigint;
 ALTER TABLE outbox_events ALTER COLUMN seq SET DEFAULT nextval('outbox_events_seq');

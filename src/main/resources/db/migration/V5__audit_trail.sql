@@ -5,6 +5,9 @@
 --
 -- Online-safe: a column with a constant default only touches the catalog (and does not fire the
 -- append-only triggers), and a CHECK added as NOT VALID is not checked against existing rows yet.
+-- These statements need locks that block traffic, so they give up after the lock timeout.
+SET LOCAL lock_timeout = '${ddlLockTimeout}';
+
 ALTER TABLE ledger_transactions ADD COLUMN initiated_by varchar(255) NOT NULL DEFAULT 'unknown';
 
 ALTER TABLE holds ADD COLUMN authorized_by varchar(255) NOT NULL DEFAULT 'unknown';

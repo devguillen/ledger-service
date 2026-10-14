@@ -3,13 +3,24 @@ package dev.guillen.ledger.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.guillen.ledger.support.IntegrationTest;
 import dev.guillen.ledger.support.TestcontainersConfig;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -17,9 +28,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * Migrations must upgrade a database that already holds money, while replicas of the previous
  * version keep serving traffic (a rolling deploy). Each test migrates a fresh database to the
  * previous release (V2), writes rows the way that release does, runs the remaining migrations, and
- * then keeps writing the old way.
+ * then keeps writing the old way. Migrations run with the application's own Flyway configuration.
  */
-class MigrationUpgradeIT {
+class MigrationUpgradeIT extends IntegrationTest {
+
+  @Autowired Flyway applicationFlyway;
 
   private static final String PREVIOUS_RELEASE = "2";
   private static final UUID BRL_SETTLEMENT =
@@ -94,6 +107,75 @@ class MigrationUpgradeIT {
                 .single())
         .as("validated against the existing rows too")
         .isTrue();
+  }
+
+  /**
+   * An index build waits for every older query in the database, even one on another table, such as
+   * a reconciliation scan. Waiting blocks no one, so the deploy must wait too, not fail.
+   */
+  @Test
+  void indexBuildsWaitForLongQueriesInsteadOfFailingTheDeploy() throws Exception {
+    migrateTo(PREVIOUS_RELEASE);
+    seedMoney();
+    CompletableFuture<Long> longQuery =
+        CompletableFuture.supplyAsync(
+            () ->
+                jdbc.sql("SELECT count(*) FROM (SELECT pg_sleep(7)) AS sleeping")
+                    .query(Long.class)
+                    .single());
+    awaitActiveQuery("pg_sleep(7)");
+
+    migrateTo("latest");
+
+    assertThat(longQuery.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+    assertThat(
+            jdbc.sql("SELECT count(*) FROM pg_index WHERE NOT indisvalid")
+                .query(Long.class)
+                .single())
+        .isZero();
+  }
+
+  /**
+   * DDL that needs a lock which blocks traffic must give up quickly when a transaction holds a
+   * conflicting lock: while it waits, every request on that table queues behind it.
+   */
+  @Test
+  void aMigrationThatNeedsAStrongLockGivesUpInsteadOfQueueingRequests() throws Exception {
+    migrateTo(PREVIOUS_RELEASE);
+    try (Connection blocker = database.dataSource().getConnection()) {
+      blocker.setAutoCommit(false);
+      try (Statement insert = blocker.createStatement()) {
+        insert.execute(
+            "INSERT INTO outbox_events"
+                + " (id, aggregate_type, aggregate_id, event_type, payload, created_at)"
+                + " VALUES (gen_random_uuid(), 'TEST', gen_random_uuid(), 'TestEvent', '{}', now())");
+      }
+      CompletableFuture<Void> migration = CompletableFuture.runAsync(() -> migrateTo("latest"));
+      try {
+        assertThatThrownBy(() -> migration.get(30, TimeUnit.SECONDS))
+            .as("gave up instead of queueing behind the open transaction")
+            .isInstanceOf(ExecutionException.class)
+            .hasStackTraceContaining("lock timeout");
+      } finally {
+        blocker.rollback();
+      }
+    }
+
+    migrateTo("latest");
+
+    assertThat(applied()).contains("3", "8");
+  }
+
+  /** The pool's 30 s statement timeout would cancel an index build on a large table. */
+  @Test
+  void migrationsRunWithoutTheRequestPathTimeouts() throws SQLException {
+    try (Connection connection =
+            applicationFlyway.getConfiguration().getDataSource().getConnection();
+        Statement statement = connection.createStatement();
+        ResultSet timeout = statement.executeQuery("SHOW statement_timeout")) {
+      timeout.next();
+      assertThat(timeout.getString(1)).isEqualTo("0");
+    }
   }
 
   @Test
@@ -218,14 +300,39 @@ class MigrationUpgradeIT {
     return id;
   }
 
-  /** Configured like the application: see {@code spring.flyway} in application.yml. */
+  /** The application's Flyway configuration, pointed at the scratch database. */
   private void migrateTo(String version) {
     Flyway.configure()
-        .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+        .configuration(applicationFlyway.getConfiguration())
         .dataSource(database.dataSource())
         .target(version)
         .load()
         .migrate();
+  }
+
+  private List<String> applied() {
+    return jdbc.sql(
+            "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank")
+        .query(String.class)
+        .list();
+  }
+
+  private void awaitActiveQuery(String fragment) throws InterruptedException {
+    Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (Instant.now().isBefore(deadline)) {
+      long running =
+          jdbc.sql(
+                  "SELECT count(*) FROM pg_stat_activity"
+                      + " WHERE state = 'active' AND query LIKE ? AND pid <> pg_backend_pid()")
+              .param("%" + fragment + "%")
+              .query(Long.class)
+              .single();
+      if (running > 0) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+    throw new AssertionError("The query containing " + fragment + " never started");
   }
 
   private long seq(UUID event) {

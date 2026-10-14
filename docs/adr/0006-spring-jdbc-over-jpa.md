@@ -34,4 +34,6 @@ persistence adapter. Flyway owns the schema through forward-only migrations in
 - Migrations are tested on data, not only on an empty database: `MigrationUpgradeIT` migrates a
   database to the previous release, fills it the way that release did, runs the rest, and then
   keeps writing the old way, as replicas of the previous version do during a rolling deploy.
+  `MigrationRulesTest` checks every new migration for the rules that keep it safe to run under
+  traffic (concurrent index builds, `NOT VALID` constraints, a lock timeout on blocking DDL).
 - Adding an entity costs a small mapper. That is acceptable at this domain size.
