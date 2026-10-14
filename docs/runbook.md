@@ -235,10 +235,15 @@ traffic, so every migration must work for both versions (`MigrationUpgradeIT` te
     role only reads and writes rows.
 - **Large tables.** Index builds and backfills grow with the table, and the replica running them
   must not be killed by its startup probe meanwhile. For large tables, run the migrations as a
-  separate job before rolling the replicas (`flyway migrate` with the same files, or the
-  application image with `spring.flyway.enabled` left on and the web server off), and start the
-  replicas with `SPRING_FLYWAY_ENABLED=false`. V7 rewrites every closed hold in one statement:
-  expect a burst of WAL and that table's closed rows to double in size until vacuum.
+  separate job before rolling the replicas, with the Flyway CLI and the same settings as the
+  application, then start the replicas with `SPRING_FLYWAY_ENABLED=false`:
+  ```bash
+  flyway -url=jdbc:postgresql://... -user=... -locations=filesystem:src/main/resources/db/migration \
+    -placeholders.ddlLockTimeout=2s -postgresql.transactional.lock=false \
+    -initSql="SET client_connection_check_interval = '10s'" migrate
+  ```
+  V7 rewrites every closed hold in one statement: expect a burst of WAL and that table's closed
+  rows to double in size until vacuum.
 - **If an index migration fails** (a lock or connection error, for example), startup stops with
   "Detected failed migration", because a file that runs outside a transaction cannot roll back.
   Each of these files starts with `DROP INDEX CONCURRENTLY IF EXISTS`, so it is safe to run again:
