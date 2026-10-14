@@ -104,7 +104,7 @@ Exemplo de erro (os campos e textos da API são em inglês):
 ## Testes
 
 ```bash
-./gradlew check     # precisa de Docker: formatação, 320+ testes, regras de arquitetura, cobertura ≥ 85%
+./gradlew check     # precisa de Docker: formatação, 400+ testes, regras de arquitetura, cobertura ≥ 85%
 ./gradlew pitest    # teste de mutação do domínio; falha abaixo de 99 %
 ```
 

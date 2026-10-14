@@ -281,7 +281,7 @@ traffic, so every migration must work for both versions (`MigrationUpgradeIT` te
 
 ### Pending contract steps
 
-To ship in the release *after* the one that introduced V3–V9, as new migrations:
+To ship in the release *after* the one that introduced V3–V10, as new migrations:
 
 ```sql
 -- no replica of the previous version writes without naming the author any more

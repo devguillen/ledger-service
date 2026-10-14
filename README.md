@@ -99,7 +99,7 @@ published to Kafka: see [docs/events.md](docs/events.md).
 ## Test it
 
 ```bash
-./gradlew check     # needs Docker: formatting, 320+ tests, architecture rules, coverage ≥ 85%
+./gradlew check     # needs Docker: formatting, 400+ tests, architecture rules, coverage ≥ 85%
 ./gradlew pitest    # mutation testing of the domain; fails below 99 %
 ```
 
