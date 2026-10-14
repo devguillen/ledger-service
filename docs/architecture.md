@@ -114,7 +114,7 @@ sequenceDiagram
   UC->>DB: INSERT event (same transaction as the money change)
   loop up to 10 batches per run
     R->>DB: pg_try_advisory_xact_lock (another replica holds it: stand down)
-    R->>DB: SELECT unpublished ORDER BY seq LIMIT 100 FOR UPDATE SKIP LOCKED
+    R->>DB: SELECT unpublished ORDER BY seq NULLS FIRST LIMIT 100 FOR UPDATE SKIP LOCKED
     R->>K: send every event (key = aggregateId, headers event-id/event-type, envelope)
     Note over R,K: stop issuing sends at the first synchronous failure
     K-->>R: acknowledgements, collected against one batch deadline

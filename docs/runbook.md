@@ -94,7 +94,7 @@ in the logs. A replica that never ran the relay reports the backlog as `NaN`, no
 2. See which row is stuck and why:
    ```sql
    SELECT id, event_type, attempts, last_error, created_at
-   FROM outbox_events WHERE published_at IS NULL ORDER BY seq LIMIT 20;
+   FROM outbox_events WHERE published_at IS NULL ORDER BY seq NULLS FIRST, created_at, id LIMIT 20;
    ```
 3. How the relay handles failures:
    - **Broker unreachable:** the first send fails synchronously within `max.block.ms` (5 s) and
@@ -213,32 +213,48 @@ traffic, so every migration must work for both versions (`MigrationUpgradeIT` te
   - Indexes are built with `CREATE INDEX CONCURRENTLY`, each in its own migration file. Flyway
     runs such a file outside a transaction.
   - A constraint is added as `NOT VALID` and validated in a later migration.
-  - A backfill runs in a migration of its own, never in the transaction of an `ALTER TABLE`.
+  - DDL that takes a lock which blocks traffic touches one table per migration: while a migration
+    waits for one table it must not already hold another.
+  - Such a migration changes no rows; a backfill runs in a migration of its own.
   - Nothing rewrites a large table: no identity column, and no column with a volatile default.
 - **Timeouts.** Flyway uses its own connection (`spring.flyway.*`), not the pool, so the request
   timeouts do not apply: an index build on a large table may take minutes.
   - A migration whose DDL takes a lock that blocks traffic (`ALTER TABLE`, `CREATE TRIGGER`)
-    starts with `SET LOCAL lock_timeout`, 5 s by default (`FLYWAY_LOCK_TIMEOUT`). Behind a long
-    transaction it fails and the replica restarts, instead of every request queueing behind the
-    lock request. The transaction rolls back, so the next start simply tries again.
+    starts with `SET LOCAL lock_timeout`, 2 s by default (`FLYWAY_LOCK_TIMEOUT`). While it waits,
+    requests on that table queue behind it; the timeout is below the requests' own 3 s
+    (`DB_LOCK_TIMEOUT`), so they are delayed, never failed. Behind a long transaction it gives up,
+    its transaction rolls back and the replica restarts and tries again. Keep it below
+    `DB_LOCK_TIMEOUT`.
   - Index builds have no lock timeout. An index build waits for every older query in the database
-    (a reconciliation scan, for example), but while it waits it blocks no one.
+    (a reconciliation scan, for example). It blocks no reads or writes while it waits, only
+    vacuum, `ANALYZE` and other DDL on that table.
+  - If a migration keeps giving up, a long transaction holds the table: find it in
+    `pg_stat_activity` (a reconciliation run, for example) and let it finish or cancel it.
   - `MigrationRulesTest` enforces these rules on every migration after V2.
   - `FLYWAY_USER` / `FLYWAY_PASSWORD` can name a role that owns the schema while the application
     role only reads and writes rows.
-- **If an index migration fails** (the replica died mid-build, for example), startup stops with
+- **Large tables.** Index builds and backfills grow with the table, and the replica running them
+  must not be killed by its startup probe meanwhile. For large tables, run the migrations as a
+  separate job before rolling the replicas (`flyway migrate` with the same files, or the
+  application image with `spring.flyway.enabled` left on and the web server off), and start the
+  replicas with `SPRING_FLYWAY_ENABLED=false`. V7 rewrites every closed hold in one statement:
+  expect a burst of WAL and that table's closed rows to double in size until vacuum.
+- **If an index migration fails** (a lock or connection error, for example), startup stops with
   "Detected failed migration", because a file that runs outside a transaction cannot roll back.
   Each of these files starts with `DROP INDEX CONCURRENTLY IF EXISTS`, so it is safe to run again:
   delete the failed row and restart.
   ```sql
   DELETE FROM flyway_schema_history WHERE success = false;
   ```
+  A replica that is killed mid-build records nothing; the next start simply runs the file again.
+  Its build is stopped too, within 10 s (`client_connection_check_interval` on Flyway's session),
+  so the retry never drops an index that was still being built.
 - **Watch during the rollout:** 5xx rate on the old replicas, `pg_stat_activity` for sessions
   waiting on a lock, and `pg_stat_progress_create_index` for the index builds.
 
 ### Pending contract steps
 
-To ship in the release *after* the one that introduced V3–V8, as new migrations:
+To ship in the release *after* the one that introduced V3–V9, as new migrations:
 
 ```sql
 -- no replica of the previous version writes without naming the author any more

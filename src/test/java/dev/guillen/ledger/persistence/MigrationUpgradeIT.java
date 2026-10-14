@@ -163,7 +163,44 @@ class MigrationUpgradeIT extends IntegrationTest {
 
     migrateTo("latest");
 
-    assertThat(applied()).contains("3", "8");
+    assertThat(applied()).contains("3", "9");
+  }
+
+  /**
+   * A migration waiting for a lock delays the requests queued behind it; it must give up before
+   * they fail (its lock timeout is below the requests' 3 s), and it must not hold a lock on another
+   * table meanwhile.
+   */
+  @Test
+  void requestsSurviveAMigrationThatWaitsForALock() throws Exception {
+    migrateTo(PREVIOUS_RELEASE);
+    Money money = seedMoney();
+    // Up to the outbox index: an index build would wait for the scan below as well, by design.
+    migrateTo("4");
+    try (Connection reader = database.dataSource().getConnection()) {
+      reader.setAutoCommit(false);
+      try (Statement scan = reader.createStatement()) {
+        scan.execute("SELECT count(*) FROM holds"); // like a reconciliation scan in progress
+      }
+      CompletableFuture<Void> migration = CompletableFuture.runAsync(() -> migrateTo("latest"));
+      awaitLockWait();
+
+      try (Connection request = database.dataSource().getConnection();
+          Statement statement = request.createStatement()) {
+        statement.execute("SET lock_timeout = '3s'");
+        statement.execute(
+            "INSERT INTO ledger_transactions (id, type, currency, created_at)"
+                + " VALUES (gen_random_uuid(), 'DEPOSIT', 'BRL', now())");
+        statement.execute(
+            "UPDATE holds SET updated_at = now() WHERE id = '" + money.activeHold + "'");
+      } finally {
+        assertThatThrownBy(() -> migration.get(30, TimeUnit.SECONDS))
+            .hasStackTraceContaining("lock timeout");
+        reader.rollback();
+      }
+    }
+
+    migrateTo("latest");
   }
 
   /** The pool's 30 s statement timeout would cancel an index build on a large table. */
@@ -176,6 +213,9 @@ class MigrationUpgradeIT extends IntegrationTest {
       timeout.next();
       assertThat(timeout.getString(1)).isEqualTo("0");
     }
+    // A migration whose replica died stops soon after instead of building on for nobody.
+    assertThat(applicationFlyway.getConfiguration().getInitSql())
+        .contains("client_connection_check_interval");
   }
 
   @Test
@@ -192,11 +232,15 @@ class MigrationUpgradeIT extends IntegrationTest {
     migrateTo("latest");
 
     UUID later = insertEventTheOldWay();
-    assertThat(seq(first)).isLessThan(seq(second));
-    assertThat(seq(second)).isLessThan(seq(later));
-    assertThat(column("seq", "outbox_events", alreadyPublished))
-        .as("published events are never claimed again, so they are not rewritten")
+    assertThat(column("seq", "outbox_events", first))
+        .as("written before the sequence: no rewrite under the ALTER's lock")
         .isNull();
+    assertThat(column("seq", "outbox_events", second)).isNull();
+    assertThat(column("seq", "outbox_events", alreadyPublished)).isNull();
+    assertThat(column("seq", "outbox_events", later))
+        .as("the previous version's inserts get one from the default")
+        .isNotNull();
+    assertThat(claimOrder()).containsSubsequence(first, second, later);
   }
 
   /** New indexes are built without blocking writes; the previous version's indexes stay for it. */
@@ -317,6 +361,24 @@ class MigrationUpgradeIT extends IntegrationTest {
         .list();
   }
 
+  private void awaitLockWait() throws InterruptedException {
+    Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (Instant.now().isBefore(deadline)) {
+      long waiting =
+          jdbc.sql(
+                  "SELECT count(*) FROM pg_stat_activity"
+                      + " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                      + " AND wait_event = 'relation'")
+              .query(Long.class)
+              .single();
+      if (waiting > 0) {
+        return;
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("The migration never waited for a table lock");
+  }
+
   private void awaitActiveQuery(String fragment) throws InterruptedException {
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
     while (Instant.now().isBefore(deadline)) {
@@ -335,8 +397,13 @@ class MigrationUpgradeIT extends IntegrationTest {
     throw new AssertionError("The query containing " + fragment + " never started");
   }
 
-  private long seq(UUID event) {
-    return Long.parseLong(column("seq", "outbox_events", event));
+  /** The order in which the relay claims unpublished events (OutboxRelay's ORDER BY). */
+  private List<UUID> claimOrder() {
+    return jdbc.sql(
+            "SELECT id FROM outbox_events WHERE published_at IS NULL"
+                + " ORDER BY seq NULLS FIRST, created_at, id")
+        .query(UUID.class)
+        .list();
   }
 
   private String column(String column, String table, UUID id) {

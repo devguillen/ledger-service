@@ -34,7 +34,7 @@ code path forgets to fill is worse than no field at all, because it looks trustw
 - **API.** Operators see `initiatedBy` on transactions, and `authorizedBy` / `closedBy` on holds
   (an operator-only resource). Customers never see `initiatedBy`. It would reveal which operator
   acted on their account, and the identity of whoever sent them money.
-- **Old rows** carry `unknown`: those written before migration `V5__audit_trail.sql`, and those
+- **Old rows** carry `unknown`: those written before migrations V5 and V6, and those
   written by a replica of the previous version while a rolling deploy is in progress. `unknown` is
   reserved like `system`, so no caller can claim it.
 - **Rollout.** The migration is the expand step of an expand/contract pair. The new columns keep

@@ -152,6 +152,27 @@ class OutboxRelayIT extends IntegrationTest {
     assertThat(sender.sentEventIds).containsExactly(authorized.toString(), captured.toString());
   }
 
+  /** Events written before the sequence existed have no seq; they are the oldest and go first. */
+  @Test
+  void eventsWithoutASequenceNumberLeaveFirstInCreationOrder() {
+    drain();
+    UUID aggregate = UUID.randomUUID();
+    Instant base = clock.instant();
+    UUID newest = pendingEvent(UUID.randomUUID(), aggregate, base.plusMillis(3));
+    UUID unnumberedSecond = pendingEvent(UUID.randomUUID(), aggregate, base.plusMillis(2));
+    UUID unnumberedFirst = pendingEvent(UUID.randomUUID(), aggregate, base.plusMillis(1));
+    jdbc.sql("UPDATE outbox_events SET seq = NULL WHERE id IN (?, ?)")
+        .params(unnumberedFirst, unnumberedSecond)
+        .update();
+    var sender = new ScriptedSender();
+
+    relayWith(sender).relayBatch();
+
+    assertThat(sender.sentEventIds)
+        .containsExactly(
+            unnumberedFirst.toString(), unnumberedSecond.toString(), newest.toString());
+  }
+
   /**
    * With several replicas, a second relay must not publish while the first is mid-batch: it could
    * send an aggregate's later event before the earlier one that the first relay still holds.

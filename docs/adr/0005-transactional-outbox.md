@@ -23,7 +23,7 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   `SKIP LOCKED`, so one replica could deliver an aggregate's later event before the earlier one
   that another replica still held.)
 - The relay claims the oldest unpublished rows with
-  `ORDER BY seq LIMIT n FOR UPDATE SKIP LOCKED`, publishes them to the topic
+  `ORDER BY seq NULLS FIRST, created_at, id LIMIT n FOR UPDATE SKIP LOCKED`, publishes them to the topic
   `ledger.events.v1`, and marks the acknowledged ones published in one statement. `SKIP LOCKED`
   only matters during a rolling deploy from a version that did not take the advisory lock.
   - The producer is idempotent and uses `acks=all`.
@@ -42,7 +42,9 @@ movements. Publishing to Kafka directly from a use case creates a dual write:
   prefix, which caused duplicate storms and long blocking during outages.)
 - `seq` comes from a sequence, so claim order is insertion order. Rows of one aggregate are
   inserted under that aggregate's row lock, which makes that order the commit order, even when two
-  events share a millisecond (`created_at` cannot break such ties).
+  events share a millisecond (`created_at` cannot break such ties). Events written before the
+  sequence existed have no `seq`; they are older than every numbered one and are claimed first, in
+  their old `(created_at, id)` order, so the migration did not have to rewrite them under a lock.
 - **Record key** is the aggregate id. **Headers** are `event-id` and `event-type`. **Value** is an
   envelope: `{eventId, eventType, schemaVersion, occurredAt, aggregateType, aggregateId, data}`.
   `schemaVersion` is bumped on any breaking change to the envelope or a payload; see

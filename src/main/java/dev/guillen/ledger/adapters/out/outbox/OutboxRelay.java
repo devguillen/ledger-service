@@ -111,8 +111,10 @@ public class OutboxRelay {
   }
 
   /**
-   * {@code SKIP LOCKED} only matters while a replica of an older version, which does not take the
-   * advisory lock, is still relaying during a rolling deploy.
+   * Events written before the sequence existed have no {@code seq}; they are older than every
+   * numbered event and go first, in creation order. {@code SKIP LOCKED} only matters while a
+   * replica of an older version, which does not take the advisory lock, is still relaying during a
+   * rolling deploy.
    */
   private List<Row> claimBatch() {
     return jdbc.sql(
@@ -120,7 +122,7 @@ public class OutboxRelay {
             SELECT id, aggregate_type, aggregate_id, event_type, payload::text AS payload, created_at
             FROM outbox_events
             WHERE published_at IS NULL
-            ORDER BY seq
+            ORDER BY seq NULLS FIRST, created_at, id
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """)
