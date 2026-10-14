@@ -3,6 +3,7 @@ package dev.guillen.ledger.adapters.in.web.dto;
 import dev.guillen.ledger.domain.hold.Hold;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /** {@code closedBy} is whoever captured or voided the hold, {@code system} for an expiry. */
 public record HoldResponse(
@@ -13,10 +14,10 @@ public record HoldResponse(
     long amount,
     String status,
     Instant expiresAt,
-    Long capturedAmount,
-    UUID captureTransactionId,
+    @Nullable Long capturedAmount,
+    @Nullable UUID captureTransactionId,
     String authorizedBy,
-    String closedBy,
+    @Nullable String closedBy,
     Instant createdAt,
     Instant updatedAt) {
 

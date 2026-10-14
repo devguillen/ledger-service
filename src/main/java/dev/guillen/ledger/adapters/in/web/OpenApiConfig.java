@@ -10,6 +10,7 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 import static org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT;
 
+import dev.guillen.ledger.adapters.in.web.dto.AccountResponse;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.headers.Header;
@@ -25,16 +26,25 @@ import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
+import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 
 /**
@@ -126,6 +136,75 @@ class OpenApiConfig {
                             "scope `wallet` for customers, `ledger:operator` for operators"))
                 .addSchemas(PROBLEM, problemSchema()))
         .addSecurityItem(new SecurityRequirement().addList(BEARER));
+  }
+
+  /**
+   * Response fields are required, so generated clients can rely on them, except the record
+   * components marked {@code @Nullable}, whose type also admits {@code null} (OpenAPI 3.1). The
+   * annotations on the response records are the single source of truth; {@code
+   * ContractConformanceIT} checks real responses against the result.
+   */
+  @Bean
+  OpenApiCustomizer responseFieldsAreRequiredUnlessNullable() {
+    Map<String, Class<?>> responses = responseRecords();
+    return openApi ->
+        openApi
+            .getComponents()
+            .getSchemas()
+            .forEach(
+                (name, schema) -> {
+                  Class<?> type = responses.get(name);
+                  if (type != null) {
+                    declareRequiredAndNullable(schema, type);
+                  }
+                });
+  }
+
+  private static void declareRequiredAndNullable(Schema<?> schema, Class<?> type) {
+    List<String> required = new ArrayList<>();
+    for (RecordComponent component : type.getRecordComponents()) {
+      Schema<?> property = schema.getProperties().get(component.getName());
+      if (property == null) {
+        throw new IllegalStateException(
+            type.getSimpleName() + "." + component.getName() + " is missing from the document");
+      }
+      if (component.getAnnotatedType().isAnnotationPresent(Nullable.class)) {
+        Set<String> types = new LinkedHashSet<>();
+        if (property.getTypes() != null) {
+          types.addAll(property.getTypes());
+        } else if (property.getType() != null) {
+          types.add(property.getType());
+        }
+        types.add("null");
+        property.setTypes(types);
+      } else {
+        required.add(component.getName());
+      }
+    }
+    schema.setRequired(required);
+  }
+
+  /** The response records of the API, by simple name (the name of their schema). */
+  private static Map<String, Class<?>> responseRecords() {
+    var scanner =
+        new ClassPathScanningCandidateComponentProvider(false) {
+          @Override
+          protected boolean isCandidateComponent(AnnotatedBeanDefinition definition) {
+            return definition.getMetadata().isIndependent();
+          }
+        };
+    scanner.addIncludeFilter(
+        (reader, factory) -> reader.getClassMetadata().getClassName().endsWith("Response"));
+    Map<String, Class<?>> records = new HashMap<>();
+    for (var candidate : scanner.findCandidateComponents(AccountResponse.class.getPackageName())) {
+      Class<?> type =
+          ClassUtils.resolveClassName(
+              candidate.getBeanClassName(), OpenApiConfig.class.getClassLoader());
+      if (type.isRecord()) {
+        records.put(type.getSimpleName(), type);
+      }
+    }
+    return records;
   }
 
   /** springdoc collects tags in a hash set; sorting them keeps the contract independent of it. */
@@ -229,6 +308,7 @@ class OpenApiConfig {
 
   private static Schema<?> problemSchema() {
     return new ObjectSchema()
+        .required(List.of("type", "title", "status", "detail", "code"))
         .description("RFC 9457 problem details")
         .addProperty("type", new StringSchema().format("uri"))
         .addProperty("title", new StringSchema())

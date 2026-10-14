@@ -10,9 +10,10 @@
             "type" : "array"
           },
           "nextCursor" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           }
         },
+        "required" : [ "items" ],
         "type" : "object"
       },
       "AccountResponse" : {
@@ -47,6 +48,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "availableBalance", "balance", "createdAt", "currency", "heldAmount", "id", "ownerId", "type" ],
         "type" : "object"
       },
       "AuthorizeHoldRequest" : {
@@ -131,14 +133,14 @@
           },
           "captureTransactionId" : {
             "format" : "uuid",
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "capturedAmount" : {
             "format" : "int64",
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "closedBy" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "createdAt" : {
             "format" : "date-time",
@@ -167,6 +169,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "accountId", "amount", "authorizedBy", "createdAt", "currency", "destinationAccountId", "expiresAt", "id", "status", "updatedAt" ],
         "type" : "object"
       },
       "OpenAccountRequest" : {
@@ -190,6 +193,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "accountId", "amount" ],
         "type" : "object"
       },
       "Problem" : {
@@ -238,6 +242,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "code", "detail", "status", "title", "type" ],
         "type" : "object"
       },
       "ReversalRequest" : {
@@ -267,7 +272,7 @@
             "type" : "string"
           },
           "description" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "transactionId" : {
             "format" : "uuid",
@@ -277,6 +282,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "amount", "balanceAfter", "createdAt", "transactionId", "type" ],
         "type" : "object"
       },
       "StatementResponse" : {
@@ -288,9 +294,10 @@
             "type" : "array"
           },
           "nextCursor" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           }
         },
+        "required" : [ "items" ],
         "type" : "object"
       },
       "TransactionResponse" : {
@@ -303,14 +310,14 @@
             "type" : "string"
           },
           "description" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "id" : {
             "format" : "uuid",
             "type" : "string"
           },
           "initiatedBy" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "postings" : {
             "items" : {
@@ -320,16 +327,17 @@
           },
           "reversedByTransactionId" : {
             "format" : "uuid",
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "reversesTransactionId" : {
             "format" : "uuid",
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "type" : {
             "type" : "string"
           }
         },
+        "required" : [ "createdAt", "currency", "id", "postings", "type" ],
         "type" : "object"
       },
       "TransferRequest" : {

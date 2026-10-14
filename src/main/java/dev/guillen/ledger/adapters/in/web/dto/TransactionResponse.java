@@ -6,6 +6,7 @@ import dev.guillen.ledger.domain.transaction.LedgerTransaction;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Postings are signed minor units: credits positive, debits negative; they sum to zero. {@code
@@ -16,11 +17,11 @@ public record TransactionResponse(
     UUID id,
     String type,
     String currency,
-    String description,
-    UUID reversesTransactionId,
-    UUID reversedByTransactionId,
+    @Nullable String description,
+    @Nullable UUID reversesTransactionId,
+    @Nullable UUID reversedByTransactionId,
     List<PostingResponse> postings,
-    @JsonInclude(JsonInclude.Include.NON_NULL) String initiatedBy,
+    @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String initiatedBy,
     Instant createdAt) {
 
   public record PostingResponse(UUID accountId, long amount) {}
