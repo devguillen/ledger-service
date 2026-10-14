@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Malformed input must produce a 400 problem, never a 500 and never a partial effect. */
 class InputValidationApiIT extends IntegrationTest {
@@ -98,6 +99,21 @@ class InputValidationApiIT extends IntegrationTest {
     assertThat(authorized.status()).isEqualTo(404);
     assertThat(authorized.code()).isEqualTo("NOT_FOUND");
     assertThat(anonymous.status()).isEqualTo(401);
+  }
+
+  /**
+   * Spring Security's firewall rejects some URLs before Spring MVC sees them; the client still gets
+   * a problem with a code and a trace id.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"/v1//accounts", "/v1/accounts;x=y"})
+  void aUrlRejectedBeforeSpringMvcIsStillAProblem(String path) {
+    Api.Response response = api().getExact(path, ALICE);
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.headers().getContentType()).hasToString("application/problem+json");
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+    assertThat(response.text("traceId")).isNotBlank();
   }
 
   @Test

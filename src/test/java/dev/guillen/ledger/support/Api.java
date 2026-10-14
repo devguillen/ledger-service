@@ -123,13 +123,34 @@ public final class Api {
    * reading it: there is no Content-Length header.
    */
   public Response postChunked(String path, String token, byte[] body) {
-    HttpRequest request =
+    return sendChunked("POST", path, token, MediaType.APPLICATION_JSON_VALUE, body);
+  }
+
+  /** GET with the path sent exactly as written; RestClient would normalize "//" away. */
+  public Response getExact(String path, String token) {
+    HttpRequest.Builder builder =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
+    if (token != null) {
+      builder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    }
+    return send(builder.build());
+  }
+
+  /** Sends {@code body} chunked (no Content-Length) with any method and content type. */
+  public Response sendChunked(
+      String method, String path, String token, String contentType, byte[] body) {
+    HttpRequest.Builder builder =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-            .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+            .header(HttpHeaders.CONTENT_TYPE, contentType)
             .header("Idempotency-Key", UUID.randomUUID().toString())
-            .POST(BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
-            .build();
+            .method(method, BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)));
+    if (token != null) {
+      builder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    }
+    return send(builder.build());
+  }
+
+  private Response send(HttpRequest request) {
     try (HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
       HttpResponse<String> response = http.send(request, BodyHandlers.ofString());
       HttpHeaders headers = new HttpHeaders();

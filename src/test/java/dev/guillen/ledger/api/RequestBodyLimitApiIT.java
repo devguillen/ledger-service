@@ -65,6 +65,37 @@ class RequestBodyLimitApiIT extends IntegrationTest {
     assertThat(api().postChunked("/v1/transfers", alice, body).status()).isEqualTo(201);
   }
 
+  /**
+   * Nothing reads a form body before Spring Security, so an anonymous oversized form gets the 401
+   * it deserves, never a 500 (which anyone could otherwise use to page on-call).
+   */
+  @Test
+  void anOversizedFormBodyCannotCauseAServerError() {
+    byte[] body = ("amount=" + "1".repeat(LIMIT)).getBytes(StandardCharsets.UTF_8);
+
+    Api.Response response =
+        api().sendChunked("PUT", "/v1/transfers", null, "application/x-www-form-urlencoded", body);
+
+    assertThat(response.status()).isEqualTo(401);
+    assertThat(response.code()).isEqualTo("UNAUTHENTICATED");
+  }
+
+  /** The API reads JSON only; a multipart body is refused without being parsed or spooled. */
+  @Test
+  void aMultipartBodyIsNotParsed() {
+    byte[] body =
+        ("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"\r\n\r\n"
+                + "x".repeat(1_000)
+                + "\r\n--b--\r\n")
+            .getBytes(StandardCharsets.UTF_8);
+
+    Api.Response response =
+        api().sendChunked("POST", "/v1/transfers", alice, "multipart/form-data; boundary=b", body);
+
+    assertThat(response.status()).isEqualTo(415);
+    assertThat(response.code()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
+  }
+
   /** 500 characters (the description maximum), each an emoji escaped as a surrogate pair. */
   @Test
   void theLargestLegitimateRequestStillFits() {

@@ -27,8 +27,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <p>A declared {@code Content-Length} over the limit is refused before anything is read. A body
  * without one (chunked) is counted while it is read, and reading past the limit fails with {@link
- * ContentTooLargeException}, which {@link ApiExceptionHandler} answers with the same 413. Runs
- * after the observation filter, so the problem carries a trace id, and before Spring Security.
+ * ContentTooLargeException}, which {@link ApiExceptionHandler} (or this filter, for a reader
+ * further down the chain) answers with the same 413. Runs after the observation filter, so the
+ * problem carries a trace id, and before Spring Security.
+ *
+ * <p>Multipart and form parsing would read the body inside the servlet container, past this
+ * counting, so both are switched off (the API reads JSON only), and the container's own limits
+ * equal this one (see {@code application.yml}).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 100)
@@ -59,7 +64,31 @@ class RequestBodyLimit extends OncePerRequestFilter {
     }
     // The servlet container never delivers more than a declared length, so only bodies without
     // one need counting.
-    chain.doFilter(declared < 0 ? new LimitedRequest(request, limitBytes) : request, response);
+    try {
+      chain.doFilter(declared < 0 ? new LimitedRequest(request, limitBytes) : request, response);
+    } catch (IOException | ServletException | RuntimeException e) {
+      // Spring MVC answers this itself; a filter further down the chain that read the body would
+      // otherwise let it escape as a 500.
+      ContentTooLargeException tooLarge = findTooLarge(e);
+      if (tooLarge == null || response.isCommitted()) {
+        throw e;
+      }
+      response.resetBuffer();
+      problems.write(
+          response,
+          HttpStatus.CONTENT_TOO_LARGE,
+          ContentTooLargeException.CODE,
+          tooLarge.getMessage());
+    }
+  }
+
+  private static ContentTooLargeException findTooLarge(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof ContentTooLargeException tooLarge) {
+        return tooLarge;
+      }
+    }
+    return null;
   }
 
   private static final class LimitedRequest extends HttpServletRequestWrapper {

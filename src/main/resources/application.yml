@@ -1,6 +1,15 @@
 spring:
   application:
     name: ledger-service
+  # The API reads JSON only. Multipart and form parsing would read request bodies inside the
+  # servlet container, where the request body limit (ledger.http.max-request-body) cannot count.
+  servlet:
+    multipart:
+      enabled: false
+  mvc:
+    formcontent:
+      filter:
+        enabled: false
   threads:
     virtual:
       enabled: true
@@ -56,6 +65,10 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  tomcat:
+    # Form posts the container would parse itself, and what it drains of a refused body.
+    max-http-form-post-size: ${ledger.http.max-request-body}
+    max-swallow-size: ${ledger.http.max-request-body}
 
 springdoc:
   # Every endpoint answers JSON (errors: application/problem+json), so say so in the contract.
