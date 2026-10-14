@@ -20,6 +20,16 @@ class SecurityApiIT extends IntegrationTest {
     assertUnauthenticated(api().get("/v1/accounts", null));
   }
 
+  /** RFC 9068 makes exp mandatory: a token without one would be valid forever. */
+  @Test
+  void tokensWithoutAnExpiryAreRejected() {
+    assertUnauthenticated(
+        api()
+            .get(
+                "/v1/accounts",
+                TestJwts.tokenWithoutExpiry("user-" + UUID.randomUUID(), "wallet")));
+  }
+
   @Test
   void expiredTokensAreRejected() {
     assertUnauthenticated(api().get("/v1/accounts", TestJwts.expiredToken("alice", "wallet")));

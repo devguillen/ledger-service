@@ -39,8 +39,23 @@ class JwtValidationTest {
     assertThat(validator.validate(token(subject, "ledger-service")).hasErrors()).isTrue();
   }
 
+  @Test
+  void rejectsATokenWithoutAnExpiry() {
+    var validator = JwtValidation.validator(ISSUER, List.of("ledger-service"));
+    Jwt noExpiry =
+        Jwt.withTokenValue("token")
+            .header("alg", "RS256")
+            .issuer(ISSUER)
+            .subject("alice")
+            .audience(List.of("ledger-service"))
+            .issuedAt(Instant.parse("2001-01-01T00:00:00Z"))
+            .build();
+
+    assertThat(validator.validate(noExpiry).hasErrors()).isTrue();
+  }
+
   @ParameterizedTest
-  @ValueSource(strings = {"JWT", "at+jwt", "application/at+jwt", "AT+JWT"})
+  @ValueSource(strings = {"JWT", "application/jwt", "at+jwt", "application/at+jwt", "AT+JWT"})
   void acceptsAccessTokenTypes(String type) {
     var validator = JwtValidation.validator(ISSUER, List.of("ledger-service"));
 

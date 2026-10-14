@@ -9,6 +9,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 
@@ -23,9 +24,11 @@ public final class JwtValidation {
   private JwtValidation() {}
 
   /**
-   * Spring Security's own checks (expiry, not-before, certificate binding), plus ours:
+   * Spring Security's certificate-binding check, plus ours:
    *
    * <ul>
+   *   <li>expiry and not-before, with {@code exp} required (RFC 9068): a token without it would
+   *       never expire;
    *   <li>the issuer;
    *   <li>the token type: an access token is typed {@code JWT}, {@code at+jwt} (RFC 9068, so
    *       identity providers that follow it are not locked out) or not at all. Other JOSE types,
@@ -46,11 +49,16 @@ public final class JwtValidation {
               + " service would be accepted");
     }
     List<String> accepted = List.copyOf(audiences);
-    // Spring adds its own type check, accepting JWT only, unless one is given.
-    JwtTypeValidator accessTokenTypes = new JwtTypeValidator("JWT", "at+jwt", "application/at+jwt");
+    // Spring adds its own timestamp and type checks only when none is given; its timestamp check
+    // would accept a token without exp, which never expires.
+    JwtTimestampValidator timestamps = new JwtTimestampValidator();
+    timestamps.setAllowEmptyExpiryClaim(false);
+    JwtTypeValidator accessTokenTypes =
+        new JwtTypeValidator("JWT", "application/jwt", "at+jwt", "application/at+jwt");
     accessTokenTypes.setAllowEmpty(true);
     return JwtValidators.createDefaultWithValidators(
         List.of(
+            timestamps,
             new JwtIssuerValidator(issuer),
             accessTokenTypes,
             new JwtClaimValidator<Collection<String>>(

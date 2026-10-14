@@ -60,6 +60,12 @@ public final class TestJwts {
     return sign(KEYS, claims(subject, scope, ISSUER, audience, inFiveMinutes()));
   }
 
+  /** A token without an {@code exp} claim, which would otherwise never expire. */
+  public static String tokenWithoutExpiry(String subject, String scope) {
+    JWTClaimsSet claims = claims(subject, scope, ISSUER, AUDIENCE, inFiveMinutes());
+    return sign(KEYS, new JWTClaimsSet.Builder(claims).expirationTime(null).build());
+  }
+
   /** A token whose JOSE header declares {@code typ}, e.g. {@code at+jwt} (RFC 9068). */
   public static String tokenWithType(String subject, String scope, String type) {
     return sign(
