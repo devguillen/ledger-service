@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1.7
 
+# Base images are pinned by digest (Dependabot keeps them current), so a moved tag cannot change
+# what ships.
+
 # ---- build: compile and package with the pinned Gradle wrapper ----
-FROM eclipse-temurin:25-jdk AS build
+FROM eclipse-temurin:25-jdk@sha256:63f965b560b905c9633218330ac3516304b526a74fdc323a504b05c06e712c30 AS build
 WORKDIR /workspace
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
@@ -13,13 +16,13 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --quiet bootJa
     && cp build/libs/ledger-service-*.jar app.jar
 
 # ---- layers: split the fat jar so dependency layers are cached across releases ----
-FROM eclipse-temurin:25-jdk AS layers
+FROM eclipse-temurin:25-jdk@sha256:63f965b560b905c9633218330ac3516304b526a74fdc323a504b05c06e712c30 AS layers
 WORKDIR /layers
 COPY --from=build /workspace/app.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
 # ---- runtime: JRE only, non-root ----
-FROM eclipse-temurin:25-jre-alpine
+FROM eclipse-temurin:25-jre-alpine@sha256:3c0a9084927a221ccd1d007fcaf614465672c0af37aaa834c5184483afe56d61
 RUN addgroup -S ledger && adduser -S -G ledger ledger
 WORKDIR /app
 COPY --from=layers /layers/extracted/dependencies/ ./
