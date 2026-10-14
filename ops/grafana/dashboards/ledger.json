@@ -164,6 +164,48 @@
         { "refId": "A", "legendFormat": "heap", "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})" }
       ],
       "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Reconciliation: last completed run",
+      "description": "Seconds since any replica completed a run. Red after 30 minutes: LedgerReconciliationStalled.",
+      "gridPos": { "h": 5, "w": 12, "x": 0, "y": 31 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "time() - max(ledger_reconciliation_completed_timestamp_seconds)" }],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1800 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Outbox relay: last run",
+      "description": "Seconds since any replica ran the relay. Red after 1 minute: LedgerOutboxRelayStalled.",
+      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 31 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "time() - max(ledger_outbox_observed_timestamp_seconds)" }],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 60 }
+            ]
+          }
+        }
+      }
     }
   ]
 }

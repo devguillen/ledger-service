@@ -3,6 +3,7 @@ package dev.guillen.ledger.application.reconciliation;
 import dev.guillen.ledger.application.port.LedgerMetrics;
 import dev.guillen.ledger.application.port.ReconciliationQueries;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,7 +29,8 @@ public final class ReconciliationService {
     mismatches.addAll(queries.currencyTotals());
     mismatches.addAll(queries.negativeCustomerFunds());
     mismatches.addAll(queries.heldVersusActiveHolds());
-    metrics.reconciliationMismatches(mismatches.size());
-    return new ReconciliationReport(clock.instant(), mismatches);
+    Instant completedAt = clock.instant();
+    metrics.reconciliationCompleted(mismatches.size(), completedAt);
+    return new ReconciliationReport(completedAt, mismatches);
   }
 }

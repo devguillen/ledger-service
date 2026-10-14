@@ -5,22 +5,40 @@ import dev.guillen.ledger.domain.transaction.TransactionType;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 
+/**
+ * Business metrics. The reconciliation gauges say "unknown" (NaN, and a completion time of 0) until
+ * a run has finished on this replica, and the completion time lets an alert notice runs that
+ * stopped finishing: a stale "0 mismatches" would hide exactly the drift reconciliation exists to
+ * catch.
+ */
 @Component
 class MicrometerLedgerMetrics implements LedgerMetrics {
 
+  private static final long NEVER = -1;
+
   private final Map<TransactionType, Counter> posted = new EnumMap<>(TransactionType.class);
   private final MeterRegistry registry;
-  private final AtomicInteger reconciliationMismatches = new AtomicInteger();
+  private final AtomicLong reconciliationMismatches = new AtomicLong(NEVER);
+  private final AtomicLong reconciliationCompletedAt = new AtomicLong();
 
   MicrometerLedgerMetrics(MeterRegistry registry) {
     this.registry = registry;
-    Gauge.builder("ledger.reconciliation.mismatches", reconciliationMismatches, AtomicInteger::get)
-        .description("Invariant violations found by the latest reconciliation run")
+    Gauge.builder(
+            "ledger.reconciliation.mismatches",
+            reconciliationMismatches,
+            MicrometerLedgerMetrics::valueOrUnknown)
+        .description("Invariant violations found by the latest completed reconciliation run")
+        .register(registry);
+    Gauge.builder(
+            "ledger.reconciliation.completed.timestamp", reconciliationCompletedAt, AtomicLong::get)
+        .description("When this replica last completed a reconciliation run (0 = never)")
+        .baseUnit("seconds")
         .register(registry);
     for (TransactionType type : TransactionType.values()) {
       posted.put(
@@ -47,7 +65,13 @@ class MicrometerLedgerMetrics implements LedgerMetrics {
   }
 
   @Override
-  public void reconciliationMismatches(int count) {
-    reconciliationMismatches.set(count);
+  public void reconciliationCompleted(int mismatches, Instant completedAt) {
+    reconciliationMismatches.set(mismatches);
+    reconciliationCompletedAt.set(completedAt.getEpochSecond());
+  }
+
+  private static double valueOrUnknown(AtomicLong value) {
+    long current = value.get();
+    return current == NEVER ? Double.NaN : current;
   }
 }

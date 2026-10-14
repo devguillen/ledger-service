@@ -11,6 +11,19 @@ groups:
           summary: Ledger invariants are violated
           runbook: docs/runbook.md#reconciliation-mismatch
 
+      # Without a recent completed run, "0 mismatches" means nothing: reconciliation runs every
+      # 5 minutes, so 30 minutes without one is several failed or skipped runs.
+      - alert: LedgerReconciliationStalled
+        expr: >
+          time() - max(ledger_reconciliation_completed_timestamp_seconds) > 1800
+          or absent(ledger_reconciliation_completed_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: No replica has completed a reconciliation run for 30 minutes
+          runbook: docs/runbook.md#reconciliation-stalled
+
       - alert: LedgerOutboxBacklog
         expr: max(ledger_outbox_pending) > 1000
         for: 5m

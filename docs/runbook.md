@@ -64,6 +64,21 @@ critical.** Money state disagrees with the journal.
 5. The next reconciliation run (every 5 minutes) clears the gauge. Write an incident report: how
    did a balance change without a posting?
 
+## Reconciliation stalled
+
+**Alert:** `LedgerReconciliationStalled` (no replica completed a reconciliation run for 30
+minutes). **Severity: warning.** Nothing is known to be wrong with the money, but drift would go
+unnoticed: `ledger_reconciliation_mismatches` only reflects runs that finished, and is `NaN` on a
+replica that never finished one.
+
+1. Look for errors from `LedgerJobs.reconcile` in the logs. A run that fails part-way reports
+   nothing, by design.
+2. **Statement timeout.** The checks scan the whole ledger under their own timeout
+   (`ledger.jobs.reconciliation-timeout`, 10 minutes by default, independent of the 30 s request
+   timeout). If the ledger has outgrown it, raise it for now. The lasting fix is incremental
+   reconciliation on a read replica (see `JdbcReconciliationQueries`).
+3. Check that `LEDGER_JOBS_ENABLED` is not `false` on every replica.
+
 ## Outbox backlog
 
 **Alert:** `LedgerOutboxBacklog` (`ledger_outbox_pending > 1000` for 5 minutes). Consumers are

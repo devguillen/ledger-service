@@ -50,6 +50,16 @@ class OperationalEndpointsIT extends IntegrationTest {
         .contains("http_server_requests_seconds_bucket{");
   }
 
+  /** The "stalled" alerts in ops/prometheus/alerts.yml query these exact names. */
+  @Test
+  void prometheusScrapeExposesWhenTheJobsLastRan() {
+    String scrape = management("/actuator/prometheus").getBody();
+
+    assertThat(scrape)
+        .contains("ledger_outbox_observed_timestamp_seconds")
+        .contains("ledger_reconciliation_completed_timestamp_seconds");
+  }
+
   @Test
   void metricsStayScrapeableWhileTheConnectionPoolIsExhausted() throws Exception {
     int poolSize = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
