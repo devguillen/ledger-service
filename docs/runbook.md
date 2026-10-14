@@ -66,8 +66,8 @@ critical.** Money state disagrees with the journal.
 
 ## Reconciliation stalled
 
-**Alert:** `LedgerReconciliationStalled` (no replica completed a reconciliation run for 30
-minutes). **Severity: warning.** Nothing is known to be wrong with the money, but drift would go
+**Alert:** `LedgerReconciliationStalled` (no replica completed a reconciliation run for an
+hour). **Severity: warning.** Nothing is known to be wrong with the money, but drift would go
 unnoticed: `ledger_reconciliation_mismatches` only reflects runs that finished, and is `NaN` on a
 replica that never finished one.
 
@@ -78,16 +78,35 @@ replica that never finished one.
    timeout). If the ledger has outgrown it, raise it for now. The lasting fix is incremental
    reconciliation on a read replica (see `JdbcReconciliationQueries`).
 3. Check that `LEDGER_JOBS_ENABLED` is not `false` on every replica.
+4. Replicas take turns: a run is claimed in `job_runs`, and the next is due 5 minutes after the
+   last one started. A run that never finished is presumed dead after 4 x the check timeout plus
+   the interval, and another replica takes over:
+   ```sql
+   SELECT job, started_at, finished_at FROM job_runs;
+   ```
 
 ## Outbox backlog
 
-**Alert:** `LedgerOutboxBacklog` (`ledger_outbox_pending > 1000` for 5 minutes). Consumers are
+**Alert:** `LedgerOutboxBacklog` (`max(ledger_outbox_pending) > 1000` for 5 minutes). Consumers are
 not receiving events. No money is at risk, because events are durable in Postgres.
 
 **Alert:** `LedgerOutboxRelayStalled` (no replica has run the relay for a minute). The backlog
 gauge is what the relay saw on its last run, so with no relay running it says nothing. Check that
 `LEDGER_JOBS_ENABLED` is not `false` on every replica, and look for errors from `OutboxScheduler`
 in the logs. A replica that never ran the relay reports the backlog as `NaN`, not zero.
+
+**Alert:** `LedgerOutboxStuck` (the oldest unpublished event has waited more than 2 minutes for 5
+minutes). Every replica reports the age of the head of the queue, so this also catches a publisher
+that hangs on to the relay lock: only one replica publishes at a time, and the others stand down
+while it holds the lock. Find the session holding it:
+```sql
+SELECT a.pid, a.state, a.xact_start, a.client_addr
+FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'advisory' AND l.classid = 1279607879 AND l.objid = 1163022146 AND l.objsubid = 1;
+```
+A session that is `idle in transaction` with an old `xact_start` lost its client; PostgreSQL ends
+it after a minute (`idle_in_transaction_session_timeout`). To end it at once:
+`SELECT pg_terminate_backend(<pid>);`. Otherwise, follow the steps below.
 
 1. Is Kafka reachable? Look for `Publishing outbox event ... failed; will retry` in the logs and
    check the broker's health.

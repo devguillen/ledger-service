@@ -36,6 +36,13 @@ jobs:
       - name: ./gradlew pitest
         run: ./gradlew pitest --no-daemon
 
+      # Alert rules load, and behave as ops/prometheus/alerts_test.yml expects.
+      - name: promtool test rules
+        run: >-
+          docker run --rm -v "$PWD/ops/prometheus:/p" -w /p --entrypoint promtool
+          prom/prometheus:v3.15.0@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e
+          test rules alerts_test.yml
+
       - name: Upload test and coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

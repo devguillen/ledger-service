@@ -1,0 +1,103 @@
+# Unit tests for alerts.yml. Run: promtool test rules alerts_test.yml (CI does).
+# In these tests time() starts at 0, so a completion timestamp of 60*m means "completed at minute m".
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: reconciliation completing regularly is quiet
+    interval: 1m
+    input_series:
+      - series: 'ledger_reconciliation_completed_timestamp_seconds{instance="a"}'
+        values: '0+60x180'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: LedgerReconciliationStalled
+        exp_alerts: []
+
+  - name: a deploy replaces every replica without a false alarm
+    interval: 1m
+    input_series:
+      # The old replica reports until minute 60 and disappears; the new one reports 0 (never
+      # completed) from minute 60 to 79, then completes. (_xN is N samples; a+bxN is N+1.)
+      - series: 'ledger_reconciliation_completed_timestamp_seconds{instance="old"}'
+        values: '0+60x60'
+      - series: 'ledger_reconciliation_completed_timestamp_seconds{instance="new"}'
+        values: '_x60 0x19 4860+60x60'
+    alert_rule_test:
+      - eval_time: 79m
+        alertname: LedgerReconciliationStalled
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: LedgerReconciliationStalled
+        exp_alerts: []
+
+  - name: reconciliation that stops completing fires after an hour
+    interval: 1m
+    input_series:
+      - series: 'ledger_reconciliation_completed_timestamp_seconds{instance="a"}'
+        values: '0+60x10 600x200'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: LedgerReconciliationStalled
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: LedgerReconciliationStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: No replica has completed a reconciliation run for an hour
+              runbook: docs/runbook.md#reconciliation-stalled
+
+  - name: a relay that stops running fires
+    interval: 1m
+    input_series:
+      - series: 'ledger_outbox_observed_timestamp_seconds{instance="a"}'
+        values: '0+60x20 1200x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LedgerOutboxRelayStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: LedgerOutboxRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: No replica is running the outbox relay
+              runbook: docs/runbook.md#outbox-backlog
+
+  - name: a relay restart is quiet
+    interval: 1m
+    input_series:
+      - series: 'ledger_outbox_observed_timestamp_seconds{instance="old"}'
+        values: '0+60x20'
+      - series: 'ledger_outbox_observed_timestamp_seconds{instance="new"}'
+        values: '_x20 1260+60x20'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: LedgerOutboxRelayStalled
+        exp_alerts: []
+
+  - name: an outbox whose head stops moving fires
+    interval: 1m
+    input_series:
+      # A replica that never ran the relay reports NaN; the other sees the head's age grow.
+      - series: 'ledger_outbox_oldest_age_seconds{instance="idle"}'
+        values: 'NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN'
+      - series: 'ledger_outbox_oldest_age_seconds{instance="a"}'
+        values: '0x10 0+60x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LedgerOutboxStuck
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: LedgerOutboxStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The oldest unpublished event has waited more than 2 minutes
+              runbook: docs/runbook.md#outbox-backlog

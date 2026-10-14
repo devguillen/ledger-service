@@ -206,6 +206,27 @@
           }
         }
       }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Outbox: oldest unpublished event",
+      "description": "How long the head of the queue has waited. Normally under a second; red after 2 minutes: LedgerOutboxStuck.",
+      "gridPos": { "h": 5, "w": 12, "x": 0, "y": 36 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "max(ledger_outbox_oldest_age_seconds)" }],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 120 }
+            ]
+          }
+        }
+      }
     }
   ]
 }
