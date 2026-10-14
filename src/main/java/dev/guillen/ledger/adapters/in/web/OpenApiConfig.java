@@ -2,6 +2,7 @@ package dev.guillen.ledger.adapters.in.web;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.CONTENT_TOO_LARGE;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -94,6 +95,8 @@ class OpenApiConfig {
           UNPROCESSABLE_CONTENT,
           "A business rule declined the request, for example INSUFFICIENT_FUNDS or"
               + " IDEMPOTENCY_KEY_REUSED",
+          CONTENT_TOO_LARGE,
+          "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)",
           INTERNAL_SERVER_ERROR,
           "Unexpected failure (INTERNAL_ERROR); the details are in the logs, under the traceId",
           SERVICE_UNAVAILABLE,
@@ -169,13 +172,16 @@ class OpenApiConfig {
       if (specific == null) {
         throw new IllegalStateException("Document the error responses of operation " + id);
       }
-      Stream.concat(specific.stream(), EVERY_OPERATION.stream())
+      boolean post = handler.hasMethodAnnotation(PostMapping.class);
+      Stream.concat(
+              Stream.concat(specific.stream(), EVERY_OPERATION.stream()),
+              post ? Stream.of(CONTENT_TOO_LARGE) : Stream.empty())
           .forEach(
               status ->
                   operation
                       .getResponses()
                       .addApiResponse(String.valueOf(status.value()), problem(id, status)));
-      if (handler.hasMethodAnnotation(PostMapping.class)) {
+      if (post) {
         operation.getResponses().forEach(OpenApiConfig::describeSuccessHeaders);
       }
       return operation;

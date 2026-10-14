@@ -87,3 +87,8 @@ management:
     metrics:
       export:
         enabled: false
+
+ledger:
+  http:
+    # Every request body the API accepts is a few hundred bytes; larger ones are refused with 413.
+    max-request-body: ${LEDGER_MAX_REQUEST_BODY:64KB}

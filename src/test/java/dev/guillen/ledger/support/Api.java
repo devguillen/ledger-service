@@ -1,5 +1,14 @@
 package dev.guillen.ledger.support;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
@@ -15,9 +24,11 @@ public final class Api {
 
   private final RestClient client;
   private final JsonMapper json;
+  private final int port;
 
   public Api(int port, JsonMapper json) {
     this.json = json;
+    this.port = port;
     this.client =
         RestClient.builder()
             .baseUrl("http://localhost:" + port)
@@ -105,6 +116,33 @@ public final class Api {
 
   public long balance(String token, UUID account) {
     return get("/v1/accounts/" + account, token).number("balance");
+  }
+
+  /**
+   * POSTs {@code body} with chunked transfer encoding, so the server learns its size only by
+   * reading it: there is no Content-Length header.
+   */
+  public Response postChunked(String path, String token, byte[] body) {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .POST(BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
+            .build();
+    try (HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+      HttpResponse<String> response = http.send(request, BodyHandlers.ofString());
+      HttpHeaders headers = new HttpHeaders();
+      response.headers().map().forEach(headers::addAll);
+      String raw = response.body();
+      JsonNode parsed = raw == null || raw.isBlank() ? json.createObjectNode() : json.readTree(raw);
+      return new Response(response.statusCode(), parsed, headers);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
   }
 
   private Response exchange(

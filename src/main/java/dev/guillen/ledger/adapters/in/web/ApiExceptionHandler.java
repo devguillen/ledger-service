@@ -62,6 +62,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 traceIds.current()));
   }
 
+  @ExceptionHandler(ContentTooLargeException.class)
+  ResponseEntity<ProblemDetail> handleContentTooLarge(ContentTooLargeException ex) {
+    return contentTooLarge(ex);
+  }
+
   @ExceptionHandler(Exception.class)
   ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
     log.error("Unhandled exception", ex);
@@ -125,6 +130,13 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
+    // A body without a Content-Length that grew past the limit fails while it is being parsed.
+    for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+      if (cause instanceof ContentTooLargeException tooLarge) {
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+            .body(contentTooLarge(tooLarge).getBody());
+      }
+    }
     return ResponseEntity.badRequest()
         .body(validationProblem("Request body is missing or is not valid JSON for this operation"));
   }
@@ -152,6 +164,16 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
       Problems.decorate(problem, code, traceIds.current());
     }
     return super.handleExceptionInternal(ex, body, headers, status, request);
+  }
+
+  private ResponseEntity<ProblemDetail> contentTooLarge(ContentTooLargeException ex) {
+    return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+        .body(
+            Problems.of(
+                HttpStatus.CONTENT_TOO_LARGE,
+                ContentTooLargeException.CODE,
+                ex.getMessage(),
+                traceIds.current()));
   }
 
   private ProblemDetail validationProblem(String detail) {

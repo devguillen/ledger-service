@@ -109,7 +109,6 @@
           },
           "description" : {
             "maxLength" : 500,
-            "minLength" : 0,
             "pattern" : "[^\\p{Cc}\\p{Cs}]*",
             "type" : "string"
           }
@@ -245,7 +244,7 @@
         "properties" : {
           "reason" : {
             "maxLength" : 500,
-            "minLength" : 0,
+            "minLength" : 1,
             "pattern" : "[^\\p{Cc}\\p{Cs}]*",
             "type" : "string"
           }
@@ -347,7 +346,6 @@
           },
           "description" : {
             "maxLength" : 500,
-            "minLength" : 0,
             "pattern" : "[^\\p{Cc}\\p{Cs}]*",
             "type" : "string"
           },
@@ -381,7 +379,6 @@
           },
           "description" : {
             "maxLength" : 500,
-            "minLength" : 0,
             "pattern" : "[^\\p{Cc}\\p{Cs}]*",
             "type" : "string"
           }
@@ -577,6 +574,16 @@
               }
             },
             "description" : "The token lacks the scope this operation needs (ACCESS_DENIED)"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
           },
           "422" : {
             "content" : {
@@ -919,6 +926,16 @@
             },
             "description" : "The resource does not exist, or belongs to someone else"
           },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
+          },
           "422" : {
             "content" : {
               "application/problem+json" : {
@@ -1049,6 +1066,16 @@
               }
             },
             "description" : "The resource does not exist, or belongs to someone else"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
           },
           "422" : {
             "content" : {
@@ -1288,6 +1315,16 @@
             },
             "description" : "The hold is no longer active (HOLD_NOT_ACTIVE, HOLD_EXPIRED)"
           },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
+          },
           "422" : {
             "content" : {
               "application/problem+json" : {
@@ -1419,6 +1456,16 @@
               }
             },
             "description" : "The hold is no longer active (HOLD_NOT_ACTIVE, HOLD_EXPIRED)"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
           },
           "422" : {
             "content" : {
@@ -1665,6 +1712,16 @@
             },
             "description" : "The transaction has already been reversed (TRANSACTION_ALREADY_REVERSED)"
           },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
+          },
           "422" : {
             "content" : {
               "application/problem+json" : {
@@ -1796,6 +1853,16 @@
             },
             "description" : "The resource does not exist, or belongs to someone else"
           },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
+          },
           "422" : {
             "content" : {
               "application/problem+json" : {
@@ -1926,6 +1993,16 @@
               }
             },
             "description" : "The resource does not exist, or belongs to someone else"
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request body is larger than the limit, 64 KB by default (CONTENT_TOO_LARGE)"
           },
           "422" : {
             "content" : {
