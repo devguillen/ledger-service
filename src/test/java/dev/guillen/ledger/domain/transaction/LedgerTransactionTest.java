@@ -123,6 +123,22 @@ class LedgerTransactionTest {
         ErrorCode.VALIDATION_FAILED);
   }
 
+  /**
+   * A character is a Unicode code point, as for the database column and the API contract: an emoji
+   * is one character even though Java stores it as two UTF-16 units.
+   */
+  @Test
+  void descriptionLengthCountsCharactersNotUtf16Units() {
+    String emoji = "💸";
+
+    var tx = LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), emoji.repeat(500), NOW);
+
+    assertThat(tx.description().codePointCount(0, tx.description().length())).isEqualTo(500);
+    assertRejected(
+        () -> LedgerTransaction.transfer(txId(), ACTOR, alice, bob, brl(1), emoji.repeat(501), NOW),
+        ErrorCode.VALIDATION_FAILED);
+  }
+
   @Test
   void descriptionsCannotContainControlCharacters() {
     assertRejected(

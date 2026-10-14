@@ -54,7 +54,9 @@ public record LedgerTransaction(
     if (sum != 0) {
       throw new IllegalArgumentException("Transaction " + id + " is unbalanced by " + sum);
     }
-    if (description != null && description.length() > MAX_DESCRIPTION_LENGTH) {
+    // Characters are code points, as the database and the API contract count them.
+    if (description != null
+        && description.codePointCount(0, description.length()) > MAX_DESCRIPTION_LENGTH) {
       throw new LedgerException(
           ErrorCode.VALIDATION_FAILED,
           "Description must be at most " + MAX_DESCRIPTION_LENGTH + " characters");

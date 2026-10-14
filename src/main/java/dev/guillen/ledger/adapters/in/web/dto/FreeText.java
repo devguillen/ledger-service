@@ -11,5 +11,11 @@ public final class FreeText {
 
   public static final String MESSAGE = "must not contain control characters or unpaired surrogates";
 
+  /**
+   * In characters, that is Unicode code points: what JSON Schema's {@code maxLength} and the
+   * database's {@code varchar} count. An emoji is one character, not two UTF-16 units.
+   */
+  public static final int MAX_LENGTH = 500;
+
   private FreeText() {}
 }

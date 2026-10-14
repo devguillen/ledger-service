@@ -35,6 +35,10 @@ class InputValidationApiIT extends IntegrationTest {
         Arguments.of(
             "description too long",
             body("10", "\"BRL\"", ",\"description\":\"" + "x".repeat(501) + "\"")),
+        // 501 characters, each an emoji written as a JSON-escaped surrogate pair.
+        Arguments.of(
+            "description too long in characters outside the BMP",
+            body("10", "\"BRL\"", ",\"description\":\"" + "\\uD83D\\uDCB8".repeat(501) + "\"")),
         // JSON-escaped (\\u0000 in the JSON text): valid JSON that decodes to a control character.
         Arguments.of(
             "description with a NUL character",
