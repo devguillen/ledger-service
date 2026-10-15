@@ -3,12 +3,14 @@ package dev.guillen.ledger.support;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
@@ -134,6 +136,46 @@ public final class Api {
       builder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     }
     return send(builder.build());
+  }
+
+  /**
+   * GETs {@code target} written byte for byte, even where java.net.URI would refuse it (a malformed
+   * percent escape, for example). HTTP/1.0, so the response is never chunked.
+   */
+  public Response getRaw(String target, String token) {
+    try (Socket socket = new Socket("localhost", port)) {
+      socket.setSoTimeout(10_000);
+      String request =
+          "GET "
+              + target
+              + " HTTP/1.0\r\nHost: localhost\r\nAuthorization: Bearer "
+              + token
+              + "\r\n\r\n";
+      socket.getOutputStream().write(request.getBytes(StandardCharsets.ISO_8859_1));
+      String raw = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      int split = raw.indexOf("\r\n\r\n");
+      String[] head = raw.substring(0, split).split("\r\n");
+      HttpHeaders headers = new HttpHeaders();
+      for (int i = 1; i < head.length; i++) {
+        int colon = head[i].indexOf(':');
+        headers.add(head[i].substring(0, colon).trim(), head[i].substring(colon + 1).trim());
+      }
+      String body = raw.substring(split + 4);
+      JsonNode parsed = body.isBlank() ? json.createObjectNode() : json.readTree(body);
+      return new Response(Integer.parseInt(head[0].split(" ")[1]), parsed, headers);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** GET with an explicit Accept header. */
+  public Response getAccepting(String path, String token, String accept) {
+    return send(
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.ACCEPT, accept)
+            .GET()
+            .build());
   }
 
   /** POSTs {@code body} with one Idempotency-Key header line per key. */

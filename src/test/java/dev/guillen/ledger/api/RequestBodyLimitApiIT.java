@@ -70,7 +70,7 @@ class RequestBodyLimitApiIT extends IntegrationTest {
    * it deserves, never a 500 (which anyone could otherwise use to page on-call).
    */
   @Test
-  void anOversizedFormBodyCannotCauseAServerError() {
+  void anOversizedFormBodyFromAnAnonymousCallerIsUnauthenticated() {
     byte[] body = ("amount=" + "1".repeat(LIMIT)).getBytes(StandardCharsets.UTF_8);
 
     Api.Response response =
@@ -78,6 +78,23 @@ class RequestBodyLimitApiIT extends IntegrationTest {
 
     assertThat(response.status()).isEqualTo(401);
     assertThat(response.code()).isEqualTo("UNAUTHENTICATED");
+  }
+
+  /**
+   * Spring MVC reads a form POST's parameters before it can answer 415, and Tomcat stops reading at
+   * the limit; a customer's oversized form is a 413, never a 500.
+   */
+  @Test
+  void anOversizedChunkedFormFromACustomerIsTooLargeNotAServerError() {
+    byte[] body = ("amount=" + "1".repeat(3 * LIMIT)).getBytes(StandardCharsets.UTF_8);
+
+    Api.Response response =
+        api()
+            .sendChunked("POST", "/v1/transfers", alice, "application/x-www-form-urlencoded", body);
+
+    assertThat(response.status()).isEqualTo(413);
+    assertThat(response.code()).isEqualTo("CONTENT_TOO_LARGE");
+    assertThat(response.text("traceId")).isNotBlank();
   }
 
   /** The API reads JSON only; a multipart body is refused without being parsed or spooled. */

@@ -124,6 +124,43 @@ class InputValidationApiIT extends IntegrationTest {
     assertThat(response.text("traceId")).isNotBlank();
   }
 
+  /** Tomcat refuses these query strings while parsing them; the client still gets a 400 problem. */
+  @ParameterizedTest
+  @ValueSource(strings = {"cursor=%zz", "cursor=%", "MANY"})
+  void aQueryStringTomcatCannotParseIsABadRequest(String query) {
+    String q = query.equals("MANY") ? "a=1&".repeat(1_001) + "limit=5" : query;
+
+    Api.Response response = api().getRaw("/v1/accounts?" + q, ALICE);
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+    assertThat(response.text("traceId")).isNotBlank();
+  }
+
+  /**
+   * The error page renders failures; asked for directly, it is just a route that does not exist.
+   */
+  @Test
+  void theErrorPageIsNotAnEndpoint() {
+    Api.Response anonymous = api().get("/error", null);
+    Api.Response authorized = api().get("/error", ALICE);
+    Api.Response posted = api().post("/error", ALICE, "{}");
+
+    assertThat(anonymous.status()).isEqualTo(401);
+    assertThat(authorized.status()).isEqualTo(404);
+    assertThat(authorized.code()).isEqualTo("NOT_FOUND");
+    assertThat(posted.status()).isEqualTo(404);
+  }
+
+  @Test
+  void aResponseTypeTheApiCannotProduceIsNotAcceptable() {
+    setUpAccounts();
+
+    Api.Response response = api().getAccepting("/v1/accounts/" + from, ALICE, "application/xml");
+
+    assertThat(response.status()).isEqualTo(406);
+  }
+
   @Test
   void anUnknownRouteIsNotFound() {
     Api.Response response = api().get("/v1/nothing-here", ALICE);

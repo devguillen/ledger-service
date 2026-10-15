@@ -1,6 +1,7 @@
 package dev.guillen.ledger.adapters.in.web;
 
 import io.swagger.v3.oas.annotations.Hidden;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.webmvc.error.ErrorController;
@@ -14,7 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The servlet container's error page, for failures outside Spring MVC (a URL that Spring Security's
  * firewall rejects, for example). It answers with the same RFC 9457 problems as the rest of the API
- * instead of Spring Boot's default error body.
+ * instead of Spring Boot's default error body. Requested directly, {@code /error} is a route that
+ * does not exist: it renders failures, it is not one.
  */
 @Hidden // the container's error page, not an operation of the API
 @RestController
@@ -28,7 +30,10 @@ class ProblemErrorController implements ErrorController {
 
   @RequestMapping("/error")
   ResponseEntity<ProblemDetail> error(HttpServletRequest request) {
-    HttpStatus status = statusOf(request);
+    HttpStatus status =
+        request.getDispatcherType() == DispatcherType.ERROR
+            ? statusOf(request)
+            : HttpStatus.NOT_FOUND;
     String code =
         switch (status) {
           case BAD_REQUEST -> "VALIDATION_FAILED";

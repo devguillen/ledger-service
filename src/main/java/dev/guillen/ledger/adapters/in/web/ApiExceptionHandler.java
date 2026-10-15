@@ -4,9 +4,11 @@ import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.LedgerException;
 import java.util.List;
 import java.util.Map;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +18,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.util.unit.DataSize;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -32,9 +35,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
   private final TraceIds traceIds;
+  private final long maxRequestBodyBytes;
 
-  ApiExceptionHandler(TraceIds traceIds) {
+  ApiExceptionHandler(
+      TraceIds traceIds, @Value("${ledger.http.max-request-body:64KB}") DataSize maxRequestBody) {
     this.traceIds = traceIds;
+    this.maxRequestBodyBytes = maxRequestBody.toBytes();
   }
 
   @ExceptionHandler(LedgerException.class)
@@ -65,6 +71,20 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler(ContentTooLargeException.class)
   ResponseEntity<ProblemDetail> handleContentTooLarge(ContentTooLargeException ex) {
     return contentTooLarge(ex);
+  }
+
+  /**
+   * Tomcat parses the query string and form parameters when Spring MVC first asks for one, and
+   * refuses a malformed escape, more parameters than it allows, or a form body over the limit. Each
+   * is the client's mistake, never a server error.
+   */
+  @ExceptionHandler(InvalidParameterException.class)
+  ResponseEntity<ProblemDetail> handleInvalidParameter(InvalidParameterException ex) {
+    if (ex.getErrorCode() == HttpStatus.CONTENT_TOO_LARGE.value()) {
+      return contentTooLarge(new ContentTooLargeException(maxRequestBodyBytes));
+    }
+    return ResponseEntity.badRequest()
+        .body(validationProblem("The query string or the form parameters cannot be parsed"));
   }
 
   @ExceptionHandler(Exception.class)
