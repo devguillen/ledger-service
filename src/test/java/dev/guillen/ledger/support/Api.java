@@ -136,6 +136,19 @@ public final class Api {
     return send(builder.build());
   }
 
+  /** POSTs {@code body} with one Idempotency-Key header line per key. */
+  public Response postWithKeys(String path, String token, Object body, String... keys) {
+    HttpRequest.Builder builder =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .POST(BodyPublishers.ofString(json.writeValueAsString(body)));
+    for (String key : keys) {
+      builder.header("Idempotency-Key", key);
+    }
+    return send(builder.build());
+  }
+
   /** Sends {@code body} chunked (no Content-Length) with any method and content type. */
   public Response sendChunked(
       String method, String path, String token, String contentType, byte[] body) {

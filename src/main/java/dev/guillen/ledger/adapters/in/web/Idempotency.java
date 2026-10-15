@@ -7,6 +7,7 @@ import dev.guillen.ledger.domain.ErrorCode;
 import dev.guillen.ledger.domain.LedgerException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.util.Collections;
 import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,12 @@ class Idempotency {
   }
 
   IdempotencyRequest request(Caller caller, String rawKey, HttpServletRequest http, Object body) {
+    // Two header lines reach the controller joined with a comma, a key nobody sent. Which of them
+    // the client meant is a guess, so neither is used.
+    if (Collections.list(http.getHeaders(KEY_HEADER)).size() > 1) {
+      throw new LedgerException(
+          ErrorCode.VALIDATION_FAILED, "Send exactly one Idempotency-Key header");
+    }
     String key = validateKey(rawKey);
     String fingerprint = RequestFingerprint.of(http.getMethod(), http.getRequestURI(), body, json);
     return new IdempotencyRequest(caller.subject(), key, fingerprint);

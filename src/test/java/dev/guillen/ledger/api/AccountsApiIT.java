@@ -101,6 +101,15 @@ class AccountsApiIT extends IntegrationTest {
   }
 
   @Test
+  void aRequestWithTwoIdempotencyKeysIsRejected() {
+    Api.Response response =
+        api().postWithKeys("/v1/accounts", alice, Map.of("currency", "BRL"), "first", "second");
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+  }
+
+  @Test
   void unsupportedCurrencyIsRejected() {
     Api.Response response = api().openAccount(alice, "brl");
 

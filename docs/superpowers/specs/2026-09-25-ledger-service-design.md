@@ -177,7 +177,8 @@ JaCoCo, and k6.
 ## 5. Idempotency
 
 - Every `POST` requires an `Idempotency-Key` header of 1–255 visible ASCII
-  characters. A missing or invalid key returns `400`.
+  characters. A missing, invalid or repeated key returns `400` (repeated amended
+  in the hardening round: two header lines used to be joined into one key).
 - Keys are scoped per caller (`sub`). The web adapter computes a **request
   fingerprint**, a SHA-256 of method, path, and canonical JSON body.
 - Table `idempotency_keys(caller_id, key, fingerprint, resource_type,
@@ -242,6 +243,10 @@ Errors use `application/problem+json` (RFC 9457).
     (amended in the polish and hardening rounds).
   - A missing scope → `403 ACCESS_DENIED`.
   - These two codes are web-level and are not part of the domain's `ErrorCode`.
+- **Bodies are strict JSON:** an unknown field, a field given twice, a number
+  where the schema has a string (or the reverse), or content after the body is
+  `400 VALIDATION_FAILED`, never coerced or resolved (repeated fields amended in
+  the hardening round: the last one used to win).
 - **Free text** (`description`, `reason`) must not contain control characters
   or unpaired UTF-16 surrogates (`400 VALIDATION_FAILED`; surrogates amended in
   the polish round). Its 500-character limit counts Unicode code points, as the

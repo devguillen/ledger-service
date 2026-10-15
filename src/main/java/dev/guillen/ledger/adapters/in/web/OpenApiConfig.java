@@ -123,6 +123,7 @@ class OpenApiConfig {
                     """
                     Digital wallet on a double-entry ledger. Amounts are integer minor units \
                     (cents) of the given ISO currency. Every POST requires an Idempotency-Key; \
+                    request bodies are strict JSON (an unknown or repeated field is rejected); \
                     errors are RFC 9457 problem details with a stable `code`."""))
         .components(
             new Components()
@@ -230,8 +231,9 @@ class OpenApiConfig {
             parameter
                 .required(true)
                 .description(
-                    "Client-generated key (1-255 printable ASCII chars). Retrying with the same "
-                        + "key and body replays the original result; a different body is rejected.");
+                    "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with"
+                        + " the same key and body replays the original result; a different body is"
+                        + " rejected.");
           }
         }
       }

@@ -32,7 +32,15 @@ class InputValidationApiIT extends IntegrationTest {
             "missing amount",
             "{\"sourceAccountId\":\"%s\",\"destinationAccountId\":\"%s\",\"currency\":\"BRL\"}"),
         Arguments.of("missing currency", body("10", "null", "")),
+        Arguments.of("currency as a number", body("10", "978", "")),
+        Arguments.of("description as a number", body("10", "\"BRL\"", ",\"description\":42")),
+        Arguments.of("description as a boolean", body("10", "\"BRL\"", ",\"description\":true")),
         Arguments.of("unknown field", body("10", "\"BRL\"", ",\"sneaky\":true")),
+        // Parsers disagree on which duplicate wins, so a proxy and the service could read two
+        // different amounts from the same request.
+        Arguments.of("duplicate field", body("10", "\"BRL\"", ",\"amount\":900")),
+        Arguments.of("a second JSON value after the body", body("10", "\"BRL\"", "") + "{}"),
+        Arguments.of("trailing garbage after the body", body("10", "\"BRL\"", "") + "]"),
         Arguments.of(
             "description too long",
             body("10", "\"BRL\"", ",\"description\":\"" + "x".repeat(501) + "\"")),

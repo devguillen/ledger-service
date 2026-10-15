@@ -405,7 +405,7 @@
     }
   },
   "info" : {
-    "description" : "Digital wallet on a double-entry ledger. Amounts are integer minor units (cents) of the given ISO currency. Every POST requires an Idempotency-Key; errors are RFC 9457 problem details with a stable `code`.",
+    "description" : "Digital wallet on a double-entry ledger. Amounts are integer minor units (cents) of the given ISO currency. Every POST requires an Idempotency-Key; request bodies are strict JSON (an unknown or repeated field is rejected); errors are RFC 9457 problem details with a stable `code`.",
     "title" : "Ledger Service API",
     "version" : "v1"
   },
@@ -510,7 +510,7 @@
       "post" : {
         "operationId" : "openAccount",
         "parameters" : [ {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -855,7 +855,7 @@
       "post" : {
         "operationId" : "deposit",
         "parameters" : [ {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -998,7 +998,7 @@
       "post" : {
         "operationId" : "authorizeHold",
         "parameters" : [ {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -1246,7 +1246,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -1399,7 +1399,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -1639,7 +1639,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -1792,7 +1792,7 @@
       "post" : {
         "operationId" : "transfer",
         "parameters" : [ {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
@@ -1935,7 +1935,7 @@
       "post" : {
         "operationId" : "withdraw",
         "parameters" : [ {
-          "description" : "Client-generated key (1-255 printable ASCII chars). Retrying with the same key and body replays the original result; a different body is rejected.",
+          "description" : "Client-generated key (1-255 printable ASCII chars), sent once. Retrying with the same key and body replays the original result; a different body is rejected.",
           "in" : "header",
           "name" : "Idempotency-Key",
           "required" : true,
