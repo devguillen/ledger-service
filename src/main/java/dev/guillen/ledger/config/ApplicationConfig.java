@@ -95,8 +95,8 @@ class ApplicationConfig {
   }
 
   /**
-   * A run that has not finished is presumed dead after its four checks could each have used their
-   * whole timeout, plus one interval.
+   * A run shows a sign of life after each check, so one that has been silent for a whole check
+   * timeout plus one interval is presumed dead, and another replica takes over.
    */
   @Bean
   ReconciliationService reconciliationService(
@@ -107,7 +107,7 @@ class ApplicationConfig {
       @Value("${ledger.jobs.reconciliation-interval:5m}") Duration every,
       @Value("${ledger.jobs.reconciliation-timeout:10m}") Duration checkTimeout) {
     return new ReconciliationService(
-        queries, metrics, runs, clock, every, checkTimeout.multipliedBy(4).plus(every));
+        queries, metrics, runs, clock, every, checkTimeout.plus(every));
   }
 
   @Bean

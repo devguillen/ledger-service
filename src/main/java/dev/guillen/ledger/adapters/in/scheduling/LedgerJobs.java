@@ -31,6 +31,10 @@ class LedgerJobs {
       ReconciliationService reconciliation,
       HousekeepingService housekeeping,
       @Value("${ledger.jobs.hold-expiry-batch-size:500}") int expiryBatchSize) {
+    if (expiryBatchSize < 1) {
+      throw new IllegalArgumentException(
+          "ledger.jobs.hold-expiry-batch-size must be at least 1: " + expiryBatchSize);
+    }
     this.holds = holds;
     this.reconciliation = reconciliation;
     this.housekeeping = housekeeping;

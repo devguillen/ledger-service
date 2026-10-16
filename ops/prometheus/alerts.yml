@@ -2,8 +2,10 @@
 groups:
   - name: ledger
     rules:
+      # Every replica reports the last completed run, whichever replica ran it, so this is one
+      # alert per incident, and it clears on every replica within an interval of the repair.
       - alert: LedgerReconciliationMismatch
-        expr: ledger_reconciliation_mismatches > 0
+        expr: max(ledger_reconciliation_mismatches) > 0
         for: 0m
         labels:
           severity: critical

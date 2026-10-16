@@ -21,8 +21,8 @@ trail stays intact.
 
 ## Reconciliation mismatch
 
-**Alert:** `LedgerReconciliationMismatch` (`ledger_reconciliation_mismatches > 0`). **Severity:
-critical.** Money state disagrees with the journal.
+**Alert:** `LedgerReconciliationMismatch` (`max(ledger_reconciliation_mismatches) > 0`).
+**Severity: critical.** Money state disagrees with the journal.
 
 1. Find the details. Every mismatch is logged at ERROR:
    ```
@@ -61,15 +61,16 @@ critical.** Money state disagrees with the journal.
    WHERE id = '<id>' AND balance = <balance seen in (a)>;
    COMMIT;   -- "UPDATE 0" means the row moved on; go back to (a)
    ```
-5. The next reconciliation run (every 5 minutes) clears the gauge. Write an incident report: how
-   did a balance change without a posting?
+5. The next reconciliation run (every 5 minutes, on whichever replica gets it) clears the gauge,
+   and every other replica reports that run within another 5 minutes. Write an incident report:
+   how did a balance change without a posting?
 
 ## Reconciliation stalled
 
 **Alert:** `LedgerReconciliationStalled` (no replica completed a reconciliation run for an
 hour). **Severity: warning.** Nothing is known to be wrong with the money, but drift would go
 unnoticed: `ledger_reconciliation_mismatches` only reflects runs that finished, and is `NaN` on a
-replica that never finished one.
+replica that has not seen one yet.
 
 1. Look for errors from `LedgerJobs.reconcile` in the logs. A run that fails part-way reports
    nothing, by design.
@@ -79,10 +80,12 @@ replica that never finished one.
    reconciliation on a read replica (see `JdbcReconciliationQueries`).
 3. Check that `LEDGER_JOBS_ENABLED` is not `false` on every replica.
 4. Replicas take turns: a run is claimed in `job_runs`, and the next is due 5 minutes after the
-   last one started. A run that never finished is presumed dead after 4 x the check timeout plus
-   the interval, and another replica takes over:
+   last one started. A run shows a sign of life (`heartbeat_at`) after each check; one that has
+   been silent for the check timeout plus the interval (15 minutes by default) is presumed dead,
+   for example because its replica was killed mid-run, and another replica takes over. The row
+   also keeps the outcome of the last completed run, which every replica reports:
    ```sql
-   SELECT job, started_at, finished_at FROM job_runs;
+   SELECT job, started_at, heartbeat_at, finished_at, completed_at, findings FROM job_runs;
    ```
 
 ## Outbox backlog
@@ -221,6 +224,10 @@ Every transaction records who initiated it, and every hold records who authorize
 - While a rollout from a version older than the advisory lock is in progress, old replicas still
   relay too, so per-aggregate event order is guaranteed again once the last old replica is gone.
 - Shutdown is graceful (up to 20 s) so in-flight requests finish. Readiness turns DOWN first.
+- Replicas' clocks must be synchronized (NTP, as Kubernetes nodes normally are): hold expiry,
+  token expiry, idempotency retention and the reconciliation lease all use the replica's clock. A
+  skew of seconds is harmless; minutes would shift when holds expire and when a silent
+  reconciliation run is taken over.
 
 ### Releases with migrations
 

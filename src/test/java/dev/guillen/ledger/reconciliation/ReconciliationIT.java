@@ -2,14 +2,19 @@ package dev.guillen.ledger.reconciliation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.guillen.ledger.application.port.JobRuns;
+import dev.guillen.ledger.application.port.LedgerMetrics;
+import dev.guillen.ledger.application.port.ReconciliationQueries;
 import dev.guillen.ledger.application.reconciliation.Mismatch;
 import dev.guillen.ledger.application.reconciliation.ReconciliationReport;
 import dev.guillen.ledger.application.reconciliation.ReconciliationService;
+import dev.guillen.ledger.domain.transaction.TransactionType;
 import dev.guillen.ledger.support.IntegrationTest;
 import dev.guillen.ledger.support.MutableClock;
 import dev.guillen.ledger.support.TestJwts;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +26,8 @@ class ReconciliationIT extends IntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired MeterRegistry meters;
   @Autowired MutableClock clock;
+  @Autowired ReconciliationQueries queries;
+  @Autowired JobRuns runs;
 
   /** Replicas share the work: a run that was just done is not repeated by the next one. */
   @Test
@@ -29,6 +36,39 @@ class ReconciliationIT extends IntegrationTest {
 
     assertThat(reconciliation.reconcileIfDue()).isPresent();
     assertThat(reconciliation.reconcileIfDue()).isEmpty();
+  }
+
+  /**
+   * Replicas take turns, so the replica that found drift may not be the one that runs next. Every
+   * replica reports the last run, so once the drift is repaired the alarm clears on all of them.
+   */
+  @Test
+  void aReplicaThatDidNotRunReportsWhatTheLastRunFound() {
+    clock.advance(Duration.ofHours(2)); // whatever an earlier test claimed is long over
+    UUID account = api().fundedAccount(TestJwts.wallet(), "EUR", 1_000);
+    corruptBalance(account, 7);
+    try {
+      assertThat(reconciliation.reconcileIfDue()).isPresent();
+      assertThat(mismatchGauge()).isGreaterThanOrEqualTo(2);
+    } finally {
+      corruptBalance(account, -7);
+    }
+    clock.advance(Duration.ofMinutes(10));
+    var otherReplicaMetrics = new LastCompletion();
+    var otherReplica =
+        new ReconciliationService(
+            queries,
+            otherReplicaMetrics,
+            runs,
+            clock,
+            Duration.ofMinutes(5),
+            Duration.ofMinutes(15));
+
+    assertThat(otherReplica.reconcileIfDue())
+        .hasValueSatisfying(r -> assertThat(r.clean()).isTrue());
+    assertThat(reconciliation.reconcileIfDue()).as("not due: the other replica just ran").isEmpty();
+
+    assertThat(mismatchGauge()).isZero();
   }
 
   @Test
@@ -77,6 +117,26 @@ class ReconciliationIT extends IntegrationTest {
               org.assertj.core.groups.Tuple.tuple("HELD_EQUALS_ACTIVE_HOLDS", account.toString()));
     } finally {
       setHeld(account, 0);
+    }
+  }
+
+  private double mismatchGauge() {
+    return meters.get("ledger.reconciliation.mismatches").gauge().value();
+  }
+
+  private static final class LastCompletion implements LedgerMetrics {
+
+    Instant completedAt;
+
+    @Override
+    public void transactionPosted(TransactionType type) {}
+
+    @Override
+    public void holdEvent(String event, int count) {}
+
+    @Override
+    public void reconciliationCompleted(int mismatches, Instant completedAt) {
+      this.completedAt = completedAt;
     }
   }
 

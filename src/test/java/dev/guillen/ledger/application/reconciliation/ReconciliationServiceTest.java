@@ -21,14 +21,14 @@ class ReconciliationServiceTest {
   private static final Instant NOW = Instant.parse("2026-10-14T12:00:00Z");
 
   private static final Duration EVERY = Duration.ofMinutes(5);
-  private static final Duration ABANDON_AFTER = Duration.ofHours(1);
+  private static final Duration SILENCE = Duration.ofMinutes(15);
 
   private final RecordingMetrics metrics = new RecordingMetrics();
   private final StubQueries queries = new StubQueries();
   private final StubRuns runs = new StubRuns();
   private final ReconciliationService service =
       new ReconciliationService(
-          queries, metrics, runs, Clock.fixed(NOW, ZoneOffset.UTC), EVERY, ABANDON_AFTER);
+          queries, metrics, runs, Clock.fixed(NOW, ZoneOffset.UTC), EVERY, SILENCE);
 
   /** Every replica tries; only the one that gets the run reconciles. */
   @Test
@@ -39,8 +39,32 @@ class ReconciliationServiceTest {
 
     runs.granted = true;
     assertThat(service.reconcileIfDue()).isPresent();
-    assertThat(runs.asked).containsOnly(new Claim("reconciliation", NOW, EVERY, ABANDON_AFTER));
-    assertThat(runs.finished).containsExactly(NOW);
+    assertThat(runs.asked).containsOnly(new Claim("reconciliation", NOW, EVERY, SILENCE));
+    assertThat(runs.completed).containsExactly(new JobRuns.Outcome(NOW, 0));
+    assertThat(runs.finished).isEmpty();
+  }
+
+  /**
+   * The ledger's state is not a replica's: a replica that did not run reports what the last run
+   * found, so a repaired ledger clears the alarm on every replica, not only on the one that ran.
+   */
+  @Test
+  void aReplicaThatDidNotRunReportsWhatTheLastCompletedRunFound() {
+    runs.granted = false;
+    runs.outcome = new JobRuns.Outcome(NOW.minusSeconds(90), 2);
+
+    assertThat(service.reconcileIfDue()).isEmpty();
+    assertThat(metrics.completions).containsExactly(new Completion(2, NOW.minusSeconds(90)));
+  }
+
+  /** Signs of life between checks keep a long run from being presumed dead and run twice. */
+  @Test
+  void aRunShowsSignsOfLifeAfterEachCheck() {
+    runs.granted = true;
+
+    service.reconcileIfDue();
+
+    assertThat(runs.heartbeats).hasSize(4);
   }
 
   /** A failed run is over too: the next replica need not wait for it to be presumed dead. */
@@ -51,6 +75,31 @@ class ReconciliationServiceTest {
 
     assertThatThrownBy(service::reconcileIfDue).isSameAs(queries.failure);
     assertThat(runs.finished).containsExactly(NOW);
+    assertThat(runs.completed).isEmpty();
+  }
+
+  /** Failing to mark the run finished must not hide why the run failed. */
+  @Test
+  void aFailureToMarkAFailedRunFinishedKeepsTheOriginalFailure() {
+    runs.granted = true;
+    runs.finishFailure = new IllegalStateException("connection refused");
+    queries.failure = new IllegalStateException("canceling statement due to statement timeout");
+
+    assertThatThrownBy(service::reconcileIfDue)
+        .isSameAs(queries.failure)
+        .hasSuppressedException(runs.finishFailure);
+  }
+
+  @Test
+  void anIntervalOrSilenceThatIsNotPositiveIsRefused() {
+    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    assertThatThrownBy(
+            () -> new ReconciliationService(queries, metrics, runs, clock, Duration.ZERO, EVERY))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () -> new ReconciliationService(queries, metrics, runs, clock, EVERY, Duration.ZERO))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -75,24 +124,45 @@ class ReconciliationServiceTest {
 
   private record Completion(int mismatches, Instant at) {}
 
-  private record Claim(String job, Instant now, Duration every, Duration abandonAfter) {}
+  private record Claim(String job, Instant now, Duration every, Duration silence) {}
 
   private static final class StubRuns implements JobRuns {
 
     boolean granted;
+    JobRuns.Outcome outcome;
+    RuntimeException finishFailure;
     final List<Claim> asked = new ArrayList<>();
     final List<Instant> finished = new ArrayList<>();
+    final List<Instant> heartbeats = new ArrayList<>();
+    final List<JobRuns.Outcome> completed = new ArrayList<>();
 
     @Override
-    public Optional<Instant> tryStart(
-        String job, Instant now, Duration every, Duration abandonAfter) {
-      asked.add(new Claim(job, now, every, abandonAfter));
+    public Optional<Instant> tryStart(String job, Instant now, Duration every, Duration silence) {
+      asked.add(new Claim(job, now, every, silence));
       return granted ? Optional.of(now) : Optional.empty();
     }
 
     @Override
+    public void heartbeat(String job, Instant startedAt, Instant now) {
+      heartbeats.add(now);
+    }
+
+    @Override
     public void finish(String job, Instant startedAt, Instant finishedAt) {
+      if (finishFailure != null) {
+        throw finishFailure;
+      }
       finished.add(finishedAt);
+    }
+
+    @Override
+    public void complete(String job, Instant startedAt, JobRuns.Outcome result) {
+      completed.add(result);
+    }
+
+    @Override
+    public Optional<JobRuns.Outcome> lastOutcome(String job) {
+      return Optional.ofNullable(outcome);
     }
   }
 

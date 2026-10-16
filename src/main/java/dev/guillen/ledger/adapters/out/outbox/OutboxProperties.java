@@ -21,4 +21,24 @@ public record OutboxProperties(
     @DefaultValue("100") int batchSize,
     @DefaultValue("5s") Duration sendTimeout,
     @DefaultValue("7d") Duration retention,
-    @DefaultValue("500ms") Duration pollInterval) {}
+    @DefaultValue("500ms") Duration pollInterval) {
+
+  /** A setting that would make the relay publish nothing, or spin, fails at startup instead. */
+  public OutboxProperties {
+    if (batchSize < 1) {
+      throw new IllegalArgumentException(
+          "ledger.outbox.batch-size must be at least 1: " + batchSize);
+    }
+    if (partitions < 1 || replicas < 1) {
+      throw new IllegalArgumentException(
+          "ledger.outbox.partitions and replicas must be at least 1: "
+              + partitions
+              + ", "
+              + replicas);
+    }
+    if (!sendTimeout.isPositive() || !retention.isPositive() || !pollInterval.isPositive()) {
+      throw new IllegalArgumentException(
+          "ledger.outbox send-timeout, retention and poll-interval must be positive");
+    }
+  }
+}
