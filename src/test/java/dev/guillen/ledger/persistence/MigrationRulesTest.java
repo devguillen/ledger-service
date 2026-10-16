@@ -13,7 +13,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Rules every migration after the first release follows, so that it can run while replicas serve
@@ -26,11 +28,23 @@ class MigrationRulesTest {
   private static final Pattern VERSION = Pattern.compile("V(\\d+)__.*\\.sql");
   private static final String LOCK_TIMEOUT = "SET LOCAL lock_timeout = '${ddlLockTimeout}'";
 
+  /** A table name, after the ONLY that may precede it; group 1. */
+  private static final String TABLE = "(?:ONLY\\s+)?([\\w.\"]+)";
+
   private static final Pattern ALTER_TABLE =
-      Pattern.compile("ALTER\\s+TABLE\\s+(\\S+)\\s+([^;]*);", Pattern.CASE_INSENSITIVE);
+      Pattern.compile(
+          "ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?" + TABLE + "\\s+([^;]*);",
+          Pattern.CASE_INSENSITIVE);
   private static final Pattern TRIGGER_DDL =
       Pattern.compile(
-          "(CREATE|DROP)\\s+TRIGGER\\s+\\S+.*?\\sON\\s+(\\S+)", Pattern.CASE_INSENSITIVE);
+          "(?:CREATE(?:\\s+OR\\s+REPLACE)?(?:\\s+CONSTRAINT)?|DROP)\\s+TRIGGER\\s+[^;]*?\\sON\\s+"
+              + TABLE,
+          Pattern.CASE_INSENSITIVE);
+  private static final Pattern LOCK_DROP_OR_TRUNCATE =
+      Pattern.compile(
+          "\\b(?:LOCK(?:\\s+TABLE)?|DROP\\s+TABLE(?:\\s+IF\\s+EXISTS)?|TRUNCATE(?:\\s+TABLE)?)\\s+"
+              + TABLE,
+          Pattern.CASE_INSENSITIVE);
   private static final Pattern DML =
       Pattern.compile(
           "\\bUPDATE\\s+\\S+(\\s+\\w+)?\\s+SET\\b|\\bINSERT\\s+INTO\\b|\\bDELETE\\s+FROM\\b",
@@ -114,15 +128,58 @@ class MigrationRulesTest {
     }
   }
 
+  static Stream<Arguments> statementsThatLockATableAgainstTraffic() {
+    return Stream.of(
+        Arguments.of("ALTER TABLE holds ADD COLUMN x int;"),
+        Arguments.of("ALTER TABLE IF EXISTS holds ADD COLUMN x int;"),
+        Arguments.of("ALTER TABLE ONLY holds ADD COLUMN x int;"),
+        Arguments.of("ALTER TABLE IF EXISTS ONLY holds DROP COLUMN x;"),
+        Arguments.of("CREATE TRIGGER t BEFORE UPDATE ON holds FOR EACH ROW EXECUTE FUNCTION f();"),
+        Arguments.of(
+            "CREATE OR REPLACE TRIGGER t BEFORE UPDATE ON holds FOR EACH ROW EXECUTE FUNCTION f();"),
+        Arguments.of(
+            "CREATE CONSTRAINT TRIGGER t AFTER INSERT ON holds DEFERRABLE INITIALLY DEFERRED"
+                + " FOR EACH ROW EXECUTE FUNCTION f();"),
+        Arguments.of("DROP TRIGGER IF EXISTS t ON holds;"),
+        Arguments.of("LOCK TABLE holds IN ACCESS EXCLUSIVE MODE;"),
+        Arguments.of("LOCK holds;"),
+        Arguments.of("DROP TABLE holds;"),
+        Arguments.of("DROP TABLE IF EXISTS holds CASCADE;"),
+        Arguments.of("TRUNCATE holds;"),
+        Arguments.of("TRUNCATE TABLE ONLY holds;"));
+  }
+
+  /** The rules above are only as good as their view of which statements block traffic. */
+  @ParameterizedTest
+  @MethodSource("statementsThatLockATableAgainstTraffic")
+  void theRulesSeeEveryStatementThatLocksATableAgainstTraffic(String sql) {
+    assertThat(tablesLockedAgainstTraffic(sql)).containsExactly("holds");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "ALTER TABLE holds VALIDATE CONSTRAINT c;",
+        "CREATE INDEX CONCURRENTLY i ON holds (x);",
+        "CREATE TABLE job_runs (job varchar(64) PRIMARY KEY);",
+        "CREATE OR REPLACE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW;"
+            + " END $$;"
+      })
+  void statementsThatLetTrafficThroughAreNotCounted(String sql) {
+    assertThat(tablesLockedAgainstTraffic(sql)).isEmpty();
+  }
+
   private static boolean takesALockThatBlocksTraffic(String sql) {
     return !tablesLockedAgainstTraffic(sql).isEmpty();
   }
 
   private static Set<String> tablesLockedAgainstTraffic(String sql) {
     Set<String> tables = new TreeSet<>();
-    Matcher trigger = TRIGGER_DDL.matcher(sql);
-    while (trigger.find()) {
-      tables.add(trigger.group(2).toLowerCase());
+    for (Pattern statement : List.of(TRIGGER_DDL, LOCK_DROP_OR_TRUNCATE)) {
+      Matcher matcher = statement.matcher(sql);
+      while (matcher.find()) {
+        tables.add(matcher.group(1).toLowerCase());
+      }
     }
     Matcher alter = ALTER_TABLE.matcher(sql);
     while (alter.find()) {

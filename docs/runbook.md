@@ -269,7 +269,8 @@ traffic, so every migration must work for both versions (`MigrationUpgradeIT` te
   ```bash
   flyway -url=jdbc:postgresql://... -user=... -locations=filesystem:src/main/resources/db/migration \
     -placeholders.ddlLockTimeout=2s -postgresql.transactional.lock=false \
-    -initSql="SET client_connection_check_interval = '10s'" migrate
+    -initSql="SET client_connection_check_interval = '10s'; SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3; SET tcp_user_timeout = '60s'" \
+    migrate
   ```
   V7 rewrites every closed hold in one statement: expect a burst of WAL and that table's closed
   rows to double in size until vacuum.
@@ -282,7 +283,8 @@ traffic, so every migration must work for both versions (`MigrationUpgradeIT` te
   ```
   A replica that is killed mid-build records nothing; the next start simply runs the file again.
   Its build is stopped too, within 10 s (`client_connection_check_interval` on Flyway's session),
-  so the retry never drops an index that was still being built.
+  or within about a minute if its node or network vanished instead (TCP keepalive and
+  `tcp_user_timeout`), so the retry never drops an index that was still being built.
 - **Watch during the rollout:** 5xx rate on the old replicas, `pg_stat_activity` for sessions
   waiting on a lock, and `pg_stat_progress_create_index` for the index builds.
 

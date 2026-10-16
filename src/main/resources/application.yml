@@ -27,9 +27,11 @@ spring:
       data-source-properties:
         # A transaction idle for a minute is ended: a session whose client vanished mid-transaction
         # (a dead node, a network partition) would otherwise keep its locks, including the outbox
-        # relay's advisory lock, until TCP keepalive notices, which takes hours. Nothing in the
-        # service leaves a transaction idle for more than seconds.
-        options: "-c lock_timeout=${DB_LOCK_TIMEOUT:3s} -c statement_timeout=${DB_STATEMENT_TIMEOUT:30s} -c idle_in_transaction_session_timeout=${DB_IDLE_IN_TRANSACTION_TIMEOUT:60s}"
+        # relay's advisory lock. Nothing in the service leaves a transaction idle for more than
+        # seconds. Outside a transaction, or blocked writing to a vanished client, a session is
+        # noticed by PostgreSQL's TCP keepalive (30 s, then 3 probes 10 s apart) and user timeout
+        # within about a minute, not after the operating system's two hours.
+        options: "-c lock_timeout=${DB_LOCK_TIMEOUT:3s} -c statement_timeout=${DB_STATEMENT_TIMEOUT:30s} -c idle_in_transaction_session_timeout=${DB_IDLE_IN_TRANSACTION_TIMEOUT:60s} -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3 -c tcp_user_timeout=60s"
   flyway:
     # Migrations run on a connection of their own (optionally as a DDL role), outside the
     # request-path timeouts above: building an index on a large table takes minutes, and an index
@@ -42,9 +44,11 @@ spring:
       # most this long, so it must stay below the requests' own lock timeout (DB_LOCK_TIMEOUT, 3 s):
       # they are then delayed, never failed.
       ddlLockTimeout: ${FLYWAY_LOCK_TIMEOUT:2s}
-    # If the replica running a migration dies, PostgreSQL notices within 10 s and stops the
-    # statement, instead of finishing an index build for nobody (which a retry would then drop).
-    init-sqls: "SET client_connection_check_interval = '10s'"
+    # If the replica running a migration dies, PostgreSQL stops the statement instead of finishing
+    # an index build for nobody (which a retry would then drop): within 10 s when the replica's
+    # socket is closed (a killed process), within about a minute when its node or network vanished
+    # (keepalive and user timeout, as for the pool above).
+    init-sqls: "SET client_connection_check_interval = '10s'; SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3; SET tcp_user_timeout = '60s'"
     postgresql:
       # A transaction-scoped migration lock would make CREATE INDEX CONCURRENTLY wait for itself.
       transactional-lock: false

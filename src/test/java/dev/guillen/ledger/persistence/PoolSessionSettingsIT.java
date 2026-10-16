@@ -27,6 +27,19 @@ class PoolSessionSettingsIT extends IntegrationTest {
     assertThat(setting("idle_in_transaction_session_timeout")).isEqualTo("1min");
   }
 
+  /**
+   * Without a transaction open, a vanished client's session would linger, and one blocked writing
+   * to it would stay "active", until the operating system gives up: hours. PostgreSQL's own
+   * keepalive probes and user timeout notice within about a minute.
+   */
+  @Test
+  void aSessionWhoseClientVanishedIsNoticedWithinAboutAMinute() {
+    assertThat(setting("tcp_keepalives_idle")).isEqualTo("30");
+    assertThat(setting("tcp_keepalives_interval")).isEqualTo("10");
+    assertThat(setting("tcp_keepalives_count")).isEqualTo("3");
+    assertThat(setting("tcp_user_timeout")).isEqualTo("60000"); // ms
+  }
+
   private String setting(String name) {
     return jdbc.sql("SHOW " + name).query(String.class).single();
   }

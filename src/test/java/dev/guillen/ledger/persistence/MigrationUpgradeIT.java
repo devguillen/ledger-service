@@ -169,7 +169,7 @@ class MigrationUpgradeIT extends IntegrationTest {
   /**
    * A migration waiting for a lock delays the requests queued behind it; it must give up before
    * they fail (its lock timeout is below the requests' 3 s), and it must not hold a lock on another
-   * table meanwhile.
+   * table meanwhile: requests to a table it already altered do not wait at all.
    */
   @Test
   void requestsSurviveAMigrationThatWaitsForALock() throws Exception {
@@ -187,10 +187,13 @@ class MigrationUpgradeIT extends IntegrationTest {
 
       try (Connection request = database.dataSource().getConnection();
           Statement statement = request.createStatement()) {
-        statement.execute("SET lock_timeout = '3s'");
+        // V5 (ledger_transactions) committed before V6 started waiting for holds.
+        statement.execute("SET lock_timeout = '200ms'");
         statement.execute(
             "INSERT INTO ledger_transactions (id, type, currency, created_at)"
                 + " VALUES (gen_random_uuid(), 'DEPOSIT', 'BRL', now())");
+        // Queued behind V6's lock request until V6 gives up, within the requests' timeout.
+        statement.execute("SET lock_timeout = '3s'");
         statement.execute(
             "UPDATE holds SET updated_at = now() WHERE id = '" + money.activeHold + "'");
       } finally {
@@ -213,9 +216,31 @@ class MigrationUpgradeIT extends IntegrationTest {
       timeout.next();
       assertThat(timeout.getString(1)).isEqualTo("0");
     }
-    // A migration whose replica died stops soon after instead of building on for nobody.
-    assertThat(applicationFlyway.getConfiguration().getInitSql())
-        .contains("client_connection_check_interval");
+  }
+
+  /**
+   * A migration whose replica died stops soon after instead of building on for nobody: a closed
+   * socket is noticed within 10 s, a node or network that vanished within about a minute.
+   */
+  @Test
+  void aMigrationWhoseReplicaVanishedIsStoppedSoon() throws SQLException {
+    try (Connection connection =
+            applicationFlyway.getConfiguration().getDataSource().getConnection();
+        Statement statement = connection.createStatement()) {
+      statement.execute(applicationFlyway.getConfiguration().getInitSql());
+      assertThat(show(statement, "client_connection_check_interval")).isEqualTo("10s");
+      assertThat(show(statement, "tcp_keepalives_idle")).isEqualTo("30");
+      assertThat(show(statement, "tcp_keepalives_interval")).isEqualTo("10");
+      assertThat(show(statement, "tcp_keepalives_count")).isEqualTo("3");
+      assertThat(show(statement, "tcp_user_timeout")).isEqualTo("60000"); // ms
+    }
+  }
+
+  private static String show(Statement statement, String setting) throws SQLException {
+    try (ResultSet value = statement.executeQuery("SHOW " + setting)) {
+      value.next();
+      return value.getString(1);
+    }
   }
 
   @Test
