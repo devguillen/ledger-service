@@ -247,6 +247,12 @@ Errors use `application/problem+json` (RFC 9457).
   where the schema has a string (or the reverse), or content after the body is
   `400 VALIDATION_FAILED`, never coerced or resolved (repeated fields amended in
   the hardening round: the last one used to win).
+- **Only JSON** is read or written: another `Content-Type` is `415`, an `Accept`
+  that rules out `application/json` is `406`, both decided before the operation
+  runs; a query parameter given twice is `400`. Requests Tomcat refuses itself
+  (a malformed URI or header) get the same problem body (amended in the
+  hardening round: a YAML body skipped the JSON rules, and a 406 came after a
+  committed transfer).
 - **Free text** (`description`, `reason`) must not contain control characters
   or unpaired UTF-16 surrogates (`400 VALIDATION_FAILED`; surrogates amended in
   the polish round). Its 500-character limit counts Unicode code points, as the

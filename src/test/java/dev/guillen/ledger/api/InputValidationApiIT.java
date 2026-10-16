@@ -137,6 +137,34 @@ class InputValidationApiIT extends IntegrationTest {
     assertThat(response.text("traceId")).isNotBlank();
   }
 
+  /** Which of two values the client meant is a guess, as for a repeated field or header. */
+  @Test
+  void aRepeatedQueryParameterIsABadRequest() {
+    Api.Response response = api().get("/v1/accounts?limit=1&limit=500", ALICE);
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+  }
+
+  /**
+   * Tomcat refuses malformed HTTP before the application sees it; the client still gets the API's
+   * problem, not an HTML page.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"/v1/accounts/%zz", "BAD_HEADER", "BAD_LENGTH"})
+  void malformedHttpIsStillAProblem(String request) {
+    Api.Response response =
+        switch (request) {
+          case "BAD_HEADER" -> api().getRaw("/v1/accounts", ALICE, "Bad Header: x");
+          case "BAD_LENGTH" -> api().getRaw("/v1/accounts", ALICE, "Content-Length: abc");
+          default -> api().getRaw(request, ALICE);
+        };
+
+    assertThat(response.status()).isEqualTo(400);
+    assertThat(response.headers().getContentType()).hasToString("application/problem+json");
+    assertThat(response.code()).isEqualTo("VALIDATION_FAILED");
+  }
+
   /**
    * The error page renders failures; asked for directly, it is just a route that does not exist.
    */

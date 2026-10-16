@@ -80,17 +80,35 @@ class RequestBodyLimitApiIT extends IntegrationTest {
     assertThat(response.code()).isEqualTo("UNAUTHENTICATED");
   }
 
-  /**
-   * Spring MVC reads a form POST's parameters before it can answer 415, and Tomcat stops reading at
-   * the limit; a customer's oversized form is a 413, never a 500.
-   */
+  /** An operation that reads a JSON body refuses a form before reading a byte of it. */
   @Test
-  void anOversizedChunkedFormFromACustomerIsTooLargeNotAServerError() {
+  void anOversizedChunkedFormFromACustomerIsRefusedUnread() {
     byte[] body = ("amount=" + "1".repeat(3 * LIMIT)).getBytes(StandardCharsets.UTF_8);
 
     Api.Response response =
         api()
             .sendChunked("POST", "/v1/transfers", alice, "application/x-www-form-urlencoded", body);
+
+    assertThat(response.status()).isEqualTo(415);
+    assertThat(response.code()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
+  }
+
+  /**
+   * An operation without a body still reads a form's parameters when asked for its query
+   * parameters, and Tomcat stops reading at the limit: a 413, never a 500.
+   */
+  @Test
+  void anOversizedChunkedFormToAnOperationWithoutABodyIsTooLargeNotAServerError() {
+    byte[] body = ("amount=" + "1".repeat(3 * LIMIT)).getBytes(StandardCharsets.UTF_8);
+
+    Api.Response response =
+        api()
+            .sendChunked(
+                "POST",
+                "/v1/holds/" + UUID.randomUUID() + "/void",
+                TestJwts.operator(),
+                "application/x-www-form-urlencoded",
+                body);
 
     assertThat(response.status()).isEqualTo(413);
     assertThat(response.code()).isEqualTo("CONTENT_TOO_LARGE");

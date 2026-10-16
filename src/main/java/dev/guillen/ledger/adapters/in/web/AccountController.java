@@ -20,6 +20,7 @@ import jakarta.validation.constraints.Min;
 import java.net.URI;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,7 +34,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/v1/accounts")
+// JSON only, as the contract says, decided before the handler runs: a 406 or 415 means
+// nothing happened.
+@RequestMapping(value = "/v1/accounts", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Accounts", description = "Customer wallets and their statements")
 class AccountController {
 
@@ -45,7 +48,7 @@ class AccountController {
     this.idempotency = idempotency;
   }
 
-  @PostMapping
+  @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<AccountResponse> openAccount(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,

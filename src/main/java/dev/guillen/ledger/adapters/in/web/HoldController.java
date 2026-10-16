@@ -17,6 +17,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,7 +30,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/v1/holds")
+// JSON only, as the contract says, decided before the handler runs: a 406 or 415 means
+// nothing happened.
+@RequestMapping(value = "/v1/holds", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(
     name = "Holds",
     description = "Two-phase reservations: authorize, then capture, void or expire")
@@ -45,7 +48,7 @@ class HoldController {
     this.idempotency = idempotency;
   }
 
-  @PostMapping
+  @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<HoldResponse> authorizeHold(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
@@ -72,7 +75,7 @@ class HoldController {
     return HoldResponse.from(holds.get(new HoldId(id)));
   }
 
-  @PostMapping("/{id}/capture")
+  @PostMapping(value = "/{id}/capture", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<HoldResponse> captureHold(
       @PathVariable UUID id,
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,

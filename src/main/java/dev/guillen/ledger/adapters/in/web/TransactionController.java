@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,7 +23,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/v1/transactions")
+// JSON only, as the contract says, decided before the handler runs: a 406 or 415 means
+// nothing happened.
+@RequestMapping(value = "/v1/transactions", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Transactions", description = "Posted transactions and their reversal")
 class TransactionController {
 
@@ -41,7 +44,7 @@ class TransactionController {
         transactions.get(caller, new TransactionId(id)), caller.operator());
   }
 
-  @PostMapping("/{id}/reversal")
+  @PostMapping(value = "/{id}/reversal", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> reverseTransaction(
       @PathVariable UUID id,

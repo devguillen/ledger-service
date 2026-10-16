@@ -16,6 +16,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,7 +27,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/v1")
+// JSON only, as the contract says, decided before the handler runs: a 406 or 415 means
+// nothing happened.
+@RequestMapping(value = "/v1", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Money movements", description = "Deposits, withdrawals and transfers")
 class MovementController {
 
@@ -38,7 +41,7 @@ class MovementController {
     this.idempotency = idempotency;
   }
 
-  @PostMapping("/deposits")
+  @PostMapping(value = "/deposits", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> deposit(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
@@ -56,7 +59,7 @@ class MovementController {
     return created(result, caller);
   }
 
-  @PostMapping("/withdrawals")
+  @PostMapping(value = "/withdrawals", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> withdraw(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,
@@ -74,7 +77,7 @@ class MovementController {
     return created(result, caller);
   }
 
-  @PostMapping("/transfers")
+  @PostMapping(value = "/transfers", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
   ResponseEntity<TransactionResponse> transfer(
       @RequestHeader(name = Idempotency.KEY_HEADER, required = false) String idempotencyKey,

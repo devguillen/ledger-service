@@ -142,15 +142,21 @@ public final class Api {
    * GETs {@code target} written byte for byte, even where java.net.URI would refuse it (a malformed
    * percent escape, for example). HTTP/1.0, so the response is never chunked.
    */
-  public Response getRaw(String target, String token) {
+  public Response getRaw(String target, String token, String... headerLines) {
     try (Socket socket = new Socket("localhost", port)) {
       socket.setSoTimeout(10_000);
+      StringBuilder extra = new StringBuilder();
+      for (String line : headerLines) {
+        extra.append(line).append("\r\n");
+      }
       String request =
           "GET "
               + target
               + " HTTP/1.0\r\nHost: localhost\r\nAuthorization: Bearer "
               + token
-              + "\r\n\r\n";
+              + "\r\n"
+              + extra
+              + "\r\n";
       socket.getOutputStream().write(request.getBytes(StandardCharsets.ISO_8859_1));
       String raw = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
       int split = raw.indexOf("\r\n\r\n");
@@ -161,11 +167,28 @@ public final class Api {
         headers.add(head[i].substring(0, colon).trim(), head[i].substring(colon + 1).trim());
       }
       String body = raw.substring(split + 4);
-      JsonNode parsed = body.isBlank() ? json.createObjectNode() : json.readTree(body);
+      JsonNode parsed = parse(body);
       return new Response(Integer.parseInt(head[0].split(" ")[1]), parsed, headers);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  /** Sends {@code body} as is, with the given Content-Type and Accept (and a fresh key on POST). */
+  public Response send(
+      String method, String path, String token, String contentType, String accept, String body) {
+    HttpRequest.Builder builder =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.ACCEPT, accept)
+            .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
+    if (contentType != null) {
+      builder.header(HttpHeaders.CONTENT_TYPE, contentType);
+    }
+    if (method.equals("POST")) {
+      builder.header("Idempotency-Key", UUID.randomUUID().toString());
+    }
+    return send(builder.build());
   }
 
   /** GET with an explicit Accept header. */
@@ -211,7 +234,7 @@ public final class Api {
       HttpHeaders headers = new HttpHeaders();
       response.headers().map().forEach(headers::addAll);
       String raw = response.body();
-      JsonNode parsed = raw == null || raw.isBlank() ? json.createObjectNode() : json.readTree(raw);
+      JsonNode parsed = parse(raw);
       return new Response(response.statusCode(), parsed, headers);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -237,7 +260,19 @@ public final class Api {
     }
     ResponseEntity<String> entity = request.retrieve().toEntity(String.class);
     String raw = entity.getBody();
-    JsonNode parsed = raw == null || raw.isBlank() ? json.createObjectNode() : json.readTree(raw);
+    JsonNode parsed = parse(raw);
     return new Response(entity.getStatusCode().value(), parsed, entity.getHeaders());
+  }
+
+  /** The body as JSON; a body that is not JSON (an HTML error page) is kept under "raw". */
+  private JsonNode parse(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return json.createObjectNode();
+    }
+    try {
+      return json.readTree(raw);
+    } catch (tools.jackson.core.JacksonException notJson) {
+      return json.createObjectNode().put("raw", raw);
+    }
   }
 }
