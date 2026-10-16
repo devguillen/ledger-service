@@ -1,4 +1,6 @@
 # Alerts referenced by docs/runbook.md. Each one names the runbook section to follow.
+# One Prometheus per deployment is assumed: max() merges every series it scrapes. A Prometheus
+# shared by several deployments needs `by (namespace)` (or its equivalent) on each aggregation.
 groups:
   - name: ledger
     rules:
