@@ -56,6 +56,19 @@ patched Tomcat and Jackson), with the stricter checks (only `201` counts):
   round measured a p95 of 17 ms and a p99 of 26 ms. The spread is the shared laptop, as before:
   nothing in the polish round changes the transfer path.
 
+**Re-check after the hardening round** (migrations reworked into V3–V10, one table per blocking
+file; reconciliation claimed one run per interval; request body limit; strict JSON):
+
+- **Rolling upgrade under load.** On a fresh database, a replica of the previous version (schema
+  V2) served 50 transfers/s for 60 s while a replica of the new version started and applied
+  V3–V10 to the same database. The old replica answered 3,001 of 3,001 transfers with `201`: 0 %
+  errors, a p95 of 46 ms, a p99 of 91 ms and a maximum of 364 ms. Each migration took 13–61 ms.
+  Afterwards the old replica still voided and captured holds it had authorized, the new replica
+  read them, G1–G4 and the outbox backlog were 0, no index was left invalid, the audit constraint
+  was validated, and neither replica logged an error.
+- **Steady state on the final build.** At 100/s for 45 s after a warm-up: 94.5/s, 0 % errors
+  (4,501 of 4,501), a p50 of 13 ms, a p95 of 22 ms, a p99 of 34 ms and a maximum of 78 ms.
+
 **The knee is about 150 transfers/s on this machine.** Below it, p95 stays under 150 ms. At 200/s
 the service saturates near 175/s. Requests then queue for a pooled connection, and latency grows
 while the error rate stays at zero.
