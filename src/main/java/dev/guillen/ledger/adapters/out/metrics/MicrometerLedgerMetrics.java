@@ -13,10 +13,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Business metrics. The reconciliation gauges report the last completed run on any replica (the
- * replica that ran it sets them at once, the others within one interval), and say "unknown" (NaN,
- * and a completion time of 0) until this replica has seen one. The completion time lets an alert
- * notice runs that stopped finishing: a stale "0 mismatches" would hide exactly the drift
- * reconciliation exists to catch.
+ * replica that ran it sets them at once, the others within a minute), and say "unknown" (NaN, and a
+ * completion time of 0) until this replica has seen one. The completion time lets an alert notice
+ * runs that stopped finishing: a stale "0 mismatches" would hide exactly the drift reconciliation
+ * exists to catch.
  */
 @Component
 class MicrometerLedgerMetrics implements LedgerMetrics {

@@ -51,22 +51,34 @@ public final class ReconciliationService {
   }
 
   /**
+   * Reports what the last completed run found, whichever replica ran it, so the ledger's state is
+   * the same on every replica and a repaired ledger clears the alarm everywhere. Every replica
+   * calls it as soon as it starts and then regularly; nothing is reported before a run completes.
+   */
+  public void reportLastOutcome() {
+    runs.lastOutcome(JOB)
+        .ifPresent(last -> metrics.reconciliationCompleted(last.findings(), last.completedAt()));
+  }
+
+  /**
    * Reconciles if no other replica did so within the interval: the checks scan the whole ledger, so
    * replicas take turns instead of all scanning the primary. Empty when another replica has (or is
-   * running) the current run; this replica then reports what the last completed run found, so the
-   * ledger's state is the same on every replica and a repaired ledger clears the alarm everywhere.
+   * running) the current run. A run counts as completed once its outcome is stored, and only then
+   * is it reported: the other replicas report the stored outcome, and this one must agree.
    */
   public Optional<ReconciliationReport> reconcileIfDue() {
     Optional<Instant> started = runs.tryStart(JOB, clock.instant(), every, silence);
     if (started.isEmpty()) {
-      runs.lastOutcome(JOB)
-          .ifPresent(last -> metrics.reconciliationCompleted(last.findings(), last.completedAt()));
       return Optional.empty();
     }
     Instant startedAt = started.get();
-    ReconciliationReport report;
     try {
-      report = reconcile(() -> runs.heartbeat(JOB, startedAt, clock.instant()));
+      ReconciliationReport report = check(() -> runs.heartbeat(JOB, startedAt, clock.instant()));
+      int found = report.mismatches().size();
+      if (runs.complete(JOB, startedAt, new JobRuns.Outcome(report.checkedAt(), found))) {
+        metrics.reconciliationCompleted(found, report.checkedAt());
+      }
+      return Optional.of(report);
     } catch (RuntimeException | Error failure) {
       // A failed run is over too: the next one may start after the interval, not only once this
       // one is presumed dead. Its failure shows as a completion time that stops advancing.
@@ -77,16 +89,16 @@ public final class ReconciliationService {
       }
       throw failure;
     }
-    runs.complete(
-        JOB, startedAt, new JobRuns.Outcome(report.checkedAt(), report.mismatches().size()));
-    return Optional.of(report);
   }
 
+  /** Checks the ledger now, on this replica, whatever the other replicas do, and reports it. */
   public ReconciliationReport reconcile() {
-    return reconcile(() -> {});
+    ReconciliationReport report = check(() -> {});
+    metrics.reconciliationCompleted(report.mismatches().size(), report.checkedAt());
+    return report;
   }
 
-  private ReconciliationReport reconcile(Runnable signOfLife) {
+  private ReconciliationReport check(Runnable signOfLife) {
     List<Supplier<List<Mismatch>>> checks =
         List.of(
             queries::balanceVersusPostings,
@@ -98,8 +110,6 @@ public final class ReconciliationService {
       mismatches.addAll(check.get());
       signOfLife.run();
     }
-    Instant completedAt = clock.instant();
-    metrics.reconciliationCompleted(mismatches.size(), completedAt);
-    return new ReconciliationReport(completedAt, mismatches);
+    return new ReconciliationReport(clock.instant(), mismatches);
   }
 }

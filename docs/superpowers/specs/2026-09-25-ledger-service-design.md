@@ -340,10 +340,11 @@ Every problem body includes `code` and `traceId`.
 - **Reconciliation job:** scheduled; checks G1–G4, logs every mismatch at ERROR,
   and sets the mismatch gauge and its completion time. Replicas take turns: one
   run per interval, claimed in `job_runs`, with a sign of life after each check
-  so a killed run is taken over within one check timeout; each check has its own
-  statement timeout. The outcome of the last completed run is stored with the
-  claim, and every replica reports it, so the gauges agree across replicas
-  (amended in the hardening round).
+  so a killed run is taken over once it has been silent for a check timeout plus
+  the interval; each check has its own statement timeout. The outcome of the last
+  completed run is stored with the claim, and every replica reports it at start
+  and every minute, so the gauges agree across replicas (amended in the
+  hardening round).
 - **Scheduled jobs:** outbox relay, hold expiry, reconciliation, and cleanup.
   Every job is safe on multiple instances (row locks / SKIP LOCKED, an advisory
   lock for the relay, a claimed run for reconciliation, or read-only). Cleanups

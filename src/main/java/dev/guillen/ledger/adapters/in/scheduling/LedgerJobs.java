@@ -77,6 +77,15 @@ class LedgerJobs {
     }
   }
 
+  /**
+   * Every replica reports the last reconciliation, whichever replica ran it: at once when it starts
+   * (no initial delay, so a deploy never leaves the gauges unknown) and then every minute.
+   */
+  @Scheduled(fixedDelayString = "${ledger.jobs.reconciliation-report-interval:1m}")
+  void reportReconciliation() {
+    reconciliation.reportLastOutcome();
+  }
+
   @Scheduled(
       fixedDelayString = "${ledger.jobs.housekeeping-interval:1h}",
       initialDelayString = "${ledger.jobs.housekeeping-initial-delay:1m}")

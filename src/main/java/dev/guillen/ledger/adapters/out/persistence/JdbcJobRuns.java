@@ -69,18 +69,19 @@ class JdbcJobRuns implements JobRuns {
   }
 
   @Override
-  public void complete(String job, Instant startedAt, Outcome outcome) {
-    jdbc.sql(
-            """
+  public boolean complete(String job, Instant startedAt, Outcome outcome) {
+    return jdbc.sql(
+                """
             UPDATE job_runs
             SET finished_at = :completedAt, completed_at = :completedAt, findings = :findings
             WHERE job = :job AND started_at = :startedAt AND finished_at IS NULL
             """)
-        .param("completedAt", timestamp(outcome.completedAt()))
-        .param("findings", outcome.findings())
-        .param("job", job)
-        .param("startedAt", timestamp(startedAt))
-        .update();
+            .param("completedAt", timestamp(outcome.completedAt()))
+            .param("findings", outcome.findings())
+            .param("job", job)
+            .param("startedAt", timestamp(startedAt))
+            .update()
+        == 1;
   }
 
   @Override

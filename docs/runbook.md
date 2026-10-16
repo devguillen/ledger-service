@@ -21,7 +21,8 @@ trail stays intact.
 
 ## Reconciliation mismatch
 
-**Alert:** `LedgerReconciliationMismatch` (`max(ledger_reconciliation_mismatches) > 0`).
+**Alert:** `LedgerReconciliationMismatch` (`ledger_reconciliation_mismatches > 0` on any replica,
+within the last 5 minutes).
 **Severity: critical.** Money state disagrees with the journal.
 
 1. Find the details. Every mismatch is logged at ERROR:
@@ -62,8 +63,8 @@ trail stays intact.
    COMMIT;   -- "UPDATE 0" means the row moved on; go back to (a)
    ```
 5. The next reconciliation run (every 5 minutes, on whichever replica gets it) clears the gauge,
-   and every other replica reports that run within another 5 minutes. Write an incident report:
-   how did a balance change without a posting?
+   every other replica reports that run within a minute, and the alert clears 5 minutes later.
+   Write an incident report: how did a balance change without a posting?
 
 ## Reconciliation stalled
 

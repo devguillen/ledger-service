@@ -3,9 +3,12 @@ groups:
   - name: ledger
     rules:
       # Every replica reports the last completed run, whichever replica ran it, so this is one
-      # alert per incident, and it clears on every replica within an interval of the repair.
+      # alert per incident. max_over_time bridges a deploy that replaces every replica (the old
+      # series turn stale before the new ones are scraped), so the alert does not clear and refire
+      # while the drift is still there; after a repair it clears 5 minutes after the replicas report
+      # the clean run. Tested in alerts_test.yml.
       - alert: LedgerReconciliationMismatch
-        expr: max(ledger_reconciliation_mismatches) > 0
+        expr: max(max_over_time(ledger_reconciliation_mismatches[5m])) > 0
         for: 0m
         labels:
           severity: critical

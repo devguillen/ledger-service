@@ -26,8 +26,11 @@ public interface JobRuns {
   /** Ends a run that failed; the outcome of the last completed run stays. */
   void finish(String job, Instant startedAt, Instant finishedAt);
 
-  /** Ends a run that completed and records what it found. */
-  void complete(String job, Instant startedAt, Outcome outcome);
+  /**
+   * Ends a run that completed and records what it found. False when the run was no longer the
+   * current one (presumed dead and replaced), and nothing was recorded.
+   */
+  boolean complete(String job, Instant startedAt, Outcome outcome);
 
   /** What the last completed run of {@code job} found, on any replica; empty if none has. */
   Optional<Outcome> lastOutcome(String job);

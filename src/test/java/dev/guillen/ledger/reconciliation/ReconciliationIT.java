@@ -15,9 +15,12 @@ import dev.guillen.ledger.support.TestJwts;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 class ReconciliationIT extends IntegrationTest {
@@ -28,6 +31,12 @@ class ReconciliationIT extends IntegrationTest {
   @Autowired MutableClock clock;
   @Autowired ReconciliationQueries queries;
   @Autowired JobRuns runs;
+
+  @Value("${ledger.jobs.reconciliation-interval:5m}")
+  Duration every;
+
+  @Value("${ledger.jobs.reconciliation-timeout:10m}")
+  Duration checkTimeout;
 
   /** Replicas share the work: a run that was just done is not repeated by the next one. */
   @Test
@@ -67,8 +76,23 @@ class ReconciliationIT extends IntegrationTest {
     assertThat(otherReplica.reconcileIfDue())
         .hasValueSatisfying(r -> assertThat(r.clean()).isTrue());
     assertThat(reconciliation.reconcileIfDue()).as("not due: the other replica just ran").isEmpty();
+    reconciliation.reportLastOutcome(); // every replica does, every minute
 
     assertThat(mismatchGauge()).isZero();
+  }
+
+  /** A run that shows no sign of life for a check timeout plus the interval is presumed dead. */
+  @Test
+  void aSilentRunIsTakenOverAfterACheckTimeoutPlusTheInterval() {
+    clock.advance(Duration.ofHours(2)); // whatever an earlier test claimed is long over
+    Instant now = clock.instant();
+    Duration silence = checkTimeout.plus(every);
+
+    running(now.minus(Duration.ofHours(1)), now.minus(silence).plusSeconds(60));
+    assertThat(reconciliation.reconcileIfDue()).as("silent for a minute less").isEmpty();
+
+    running(now.minus(Duration.ofHours(1)), now.minus(silence));
+    assertThat(reconciliation.reconcileIfDue()).isPresent();
   }
 
   @Test
@@ -118,6 +142,22 @@ class ReconciliationIT extends IntegrationTest {
     } finally {
       setHeld(account, 0);
     }
+  }
+
+  /**
+   * Another replica's run, started at {@code startedAt}, last seen alive at {@code heartbeatAt}.
+   */
+  private void running(Instant startedAt, Instant heartbeatAt) {
+    jdbc.sql(
+            """
+            INSERT INTO job_runs (job, started_at, heartbeat_at)
+            VALUES ('reconciliation', :startedAt, :heartbeatAt)
+            ON CONFLICT (job) DO UPDATE
+              SET started_at = :startedAt, heartbeat_at = :heartbeatAt, finished_at = NULL
+            """)
+        .param("startedAt", OffsetDateTime.ofInstant(startedAt, ZoneOffset.UTC))
+        .param("heartbeatAt", OffsetDateTime.ofInstant(heartbeatAt, ZoneOffset.UTC))
+        .update();
   }
 
   private double mismatchGauge() {

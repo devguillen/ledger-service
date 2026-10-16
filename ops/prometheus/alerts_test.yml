@@ -23,9 +23,28 @@ tests:
             exp_annotations:
               summary: Ledger invariants are violated
               runbook: docs/runbook.md#reconciliation-mismatch
-      - eval_time: 12m
+      - eval_time: 13m
         alertname: LedgerReconciliationMismatch
         exp_alerts: []
+
+  - name: a deploy does not clear the drift alert while the drift is still there
+    interval: 1m
+    input_series:
+      # The old replica reports the drift until it is replaced (Prometheus marks its series stale);
+      # the new one is first scraped two minutes later.
+      - series: 'ledger_reconciliation_mismatches{instance="old"}'
+        values: '3x10 stale'
+      - series: 'ledger_reconciliation_mismatches{instance="new"}'
+        values: '_x13 3x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: LedgerReconciliationMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Ledger invariants are violated
+              runbook: docs/runbook.md#reconciliation-mismatch
 
   - name: reconciliation completing regularly is quiet
     interval: 1m

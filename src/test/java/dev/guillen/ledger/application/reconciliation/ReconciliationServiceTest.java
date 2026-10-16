@@ -45,16 +45,58 @@ class ReconciliationServiceTest {
   }
 
   /**
-   * The ledger's state is not a replica's: a replica that did not run reports what the last run
-   * found, so a repaired ledger clears the alarm on every replica, not only on the one that ran.
+   * The ledger's state is not a replica's: every replica reports what the last run found, so a
+   * repaired ledger clears the alarm on every replica, not only on the one that ran.
    */
   @Test
-  void aReplicaThatDidNotRunReportsWhatTheLastCompletedRunFound() {
-    runs.granted = false;
+  void theLastCompletedRunIsReportedWhicheverReplicaRanIt() {
     runs.outcome = new JobRuns.Outcome(NOW.minusSeconds(90), 2);
 
-    assertThat(service.reconcileIfDue()).isEmpty();
+    service.reportLastOutcome();
+
     assertThat(metrics.completions).containsExactly(new Completion(2, NOW.minusSeconds(90)));
+  }
+
+  @Test
+  void nothingIsReportedBeforeAnyRunHasCompleted() {
+    service.reportLastOutcome();
+
+    assertThat(metrics.completions).isEmpty();
+  }
+
+  /**
+   * Otherwise this replica would show a result the others never see, and lose it on the next read.
+   */
+  @Test
+  void aRunReportsItsOutcomeOnlyOnceItIsStored() {
+    runs.granted = true;
+    queries.held = List.of(new Mismatch(Mismatch.HELD_EQUALS_ACTIVE_HOLDS, "account", "held=1"));
+
+    service.reconcileIfDue();
+
+    assertThat(runs.reportsWhenStored).containsExactly(0);
+    assertThat(metrics.completions).containsExactly(new Completion(1, NOW));
+  }
+
+  /** A run whose outcome cannot be stored did not complete: it reports nothing and is over. */
+  @Test
+  void aRunWhoseOutcomeCannotBeStoredFailsAndIsMarkedFinished() {
+    runs.granted = true;
+    runs.completeFailure = new IllegalStateException("connection refused");
+
+    assertThatThrownBy(service::reconcileIfDue).isSameAs(runs.completeFailure);
+    assertThat(metrics.completions).isEmpty();
+    assertThat(runs.finished).containsExactly(NOW);
+  }
+
+  /** The run that replaced it reports; a run presumed dead that completes after all does not. */
+  @Test
+  void aRunThatWasTakenOverDoesNotReportItsOutcome() {
+    runs.granted = true;
+    runs.recorded = false;
+
+    assertThat(service.reconcileIfDue()).isPresent();
+    assertThat(metrics.completions).isEmpty();
   }
 
   /** Signs of life between checks keep a long run from being presumed dead and run twice. */
@@ -126,11 +168,14 @@ class ReconciliationServiceTest {
 
   private record Claim(String job, Instant now, Duration every, Duration silence) {}
 
-  private static final class StubRuns implements JobRuns {
+  private final class StubRuns implements JobRuns {
 
     boolean granted;
+    boolean recorded = true;
     JobRuns.Outcome outcome;
     RuntimeException finishFailure;
+    RuntimeException completeFailure;
+    final List<Integer> reportsWhenStored = new ArrayList<>();
     final List<Claim> asked = new ArrayList<>();
     final List<Instant> finished = new ArrayList<>();
     final List<Instant> heartbeats = new ArrayList<>();
@@ -156,8 +201,13 @@ class ReconciliationServiceTest {
     }
 
     @Override
-    public void complete(String job, Instant startedAt, JobRuns.Outcome result) {
+    public boolean complete(String job, Instant startedAt, JobRuns.Outcome result) {
+      if (completeFailure != null) {
+        throw completeFailure;
+      }
+      reportsWhenStored.add(metrics.completions.size());
       completed.add(result);
+      return recorded;
     }
 
     @Override
