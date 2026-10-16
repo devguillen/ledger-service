@@ -30,7 +30,8 @@ spring:
         # relay's advisory lock. Nothing in the service leaves a transaction idle for more than
         # seconds. Outside a transaction, or blocked writing to a vanished client, a session is
         # noticed by PostgreSQL's TCP keepalive (30 s, then 3 probes 10 s apart) and user timeout
-        # within about a minute, not after the operating system's two hours.
+        # within about a minute, not after the operating system's two hours. (Behind a pooler such
+        # as PgBouncer these watch the pooler; its own client timeouts then apply.)
         options: "-c lock_timeout=${DB_LOCK_TIMEOUT:3s} -c statement_timeout=${DB_STATEMENT_TIMEOUT:30s} -c idle_in_transaction_session_timeout=${DB_IDLE_IN_TRANSACTION_TIMEOUT:60s} -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3 -c tcp_user_timeout=60s"
   flyway:
     # Migrations run on a connection of their own (optionally as a DDL role), outside the
