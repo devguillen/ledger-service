@@ -24,7 +24,10 @@ RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination 
 
 # ---- runtime: JRE only, non-root ----
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
-RUN addgroup -S ledger && adduser -S -G ledger ledger
+# Alpine ships security fixes faster than the Temurin image is rebuilt: even its newest digest can
+# carry OS packages with a fixed CVE. Upgrade them here; the pinned digest still decides the base.
+RUN apk upgrade --no-cache \
+    && addgroup -S ledger && adduser -S -G ledger ledger
 WORKDIR /app
 COPY --from=layers /layers/extracted/dependencies/ ./
 COPY --from=layers /layers/extracted/spring-boot-loader/ ./
