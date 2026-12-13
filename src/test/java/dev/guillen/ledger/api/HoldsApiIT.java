@@ -66,7 +66,9 @@ class HoldsApiIT extends IntegrationTest {
     var release = new CountDownLatch(1);
     // Another transaction is moving money on the merchant account. It locks the row the way every
     // writer does, through the repository, so this test fails if that lock ever becomes FOR UPDATE:
-    // the hold's foreign key to the merchant would then have to wait for it.
+    // the hold's foreign key to the merchant would then have to wait for it. The writer runs on a
+    // thread of its own, not on the common pool: the JDK HttpClient behind api() completes
+    // responses on that pool, which has a single worker on a 2-CPU machine such as CI.
     CompletableFuture<Void> writer =
         CompletableFuture.runAsync(
             () ->
@@ -75,7 +77,8 @@ class HoldsApiIT extends IntegrationTest {
                       accounts.lockAll(List.of(new AccountId(to)));
                       merchantBusy.countDown();
                       awaitQuietly(release);
-                    }));
+                    }),
+            Thread.ofPlatform().name("merchant-writer")::start);
     assertThat(merchantBusy.await(10, TimeUnit.SECONDS)).isTrue();
 
     long started = System.nanoTime();

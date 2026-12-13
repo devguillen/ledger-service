@@ -33,6 +33,9 @@ class BackPressureApiIT extends IntegrationTest {
     UUID account = api().fundedAccount(alice, "BRL", 1_000);
     var locked = new CountDownLatch(1);
     var release = new CountDownLatch(1);
+    // The holder runs on a thread of its own, not on the common pool: the JDK HttpClient behind
+    // api() completes responses on that pool, which has a single worker on a 2-CPU machine such as
+    // CI. Parked there, the holder would delay the very 503 this test times.
     CompletableFuture<Void> holder =
         CompletableFuture.runAsync(
             () ->
@@ -44,7 +47,8 @@ class BackPressureApiIT extends IntegrationTest {
                           .single();
                       locked.countDown();
                       await(release);
-                    }));
+                    }),
+            Thread.ofPlatform().name("lock-holder")::start);
     assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
     var body = Map.of("accountId", account, "amount", 100, "currency", "BRL");
 
