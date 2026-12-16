@@ -58,8 +58,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.testcontainers:testcontainers-postgresql:$testcontainersVersion")
     testImplementation("org.testcontainers:testcontainers-kafka:$testcontainersVersion")
-    testImplementation("com.tngtech.archunit:archunit-junit5:1.5.0")
-    testImplementation("net.jqwik:jqwik:1.10.1")
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
+    testImplementation("net.jqwik:jqwik:1.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
