@@ -5,7 +5,7 @@
 # update it, so bump it by hand when moving to a newer dockerfile syntax.
 
 # ---- build: compile and package with the pinned Gradle wrapper ----
-FROM eclipse-temurin:25-jdk@sha256:63f965b560b905c9633218330ac3516304b526a74fdc323a504b05c06e712c30 AS build
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 WORKDIR /workspace
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --quiet bootJa
     && cp build/libs/ledger-service-*.jar app.jar
 
 # ---- layers: split the fat jar so dependency layers are cached across releases ----
-FROM eclipse-temurin:25-jdk@sha256:63f965b560b905c9633218330ac3516304b526a74fdc323a504b05c06e712c30 AS layers
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS layers
 WORKDIR /layers
 COPY --from=build /workspace/app.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
