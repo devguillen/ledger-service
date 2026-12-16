@@ -19,3 +19,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # init and analyze must run the same version: bumped in separate PRs, each one fails.
+      codeql:
+        patterns: ["github/codeql-action*"]
