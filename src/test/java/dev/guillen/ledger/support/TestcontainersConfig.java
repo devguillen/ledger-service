@@ -24,7 +24,10 @@ public final class TestcontainersConfig {
           .withDatabaseName("ledger")
           .withCommand("postgres", "-c", "max_connections=300");
 
-  static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka-native:4.3.1");
+  // The broker has been seen to exit while starting on a CI runner. Shared by the whole JVM, one
+  // failed start takes every integration test down with it, so it gets a few attempts.
+  static final KafkaContainer KAFKA =
+      new KafkaContainer("apache/kafka-native:4.3.1").withStartupAttempts(3);
 
   static {
     POSTGRES.start();
