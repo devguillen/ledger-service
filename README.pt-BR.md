@@ -12,7 +12,7 @@ e documentada.
 - Cada centavo é contabilizado num diário que só aceita inserções e cujos lançamentos sempre somam
   zero.
 
-**Stack:** Java 25 · Spring Boot 4.1 · PostgreSQL 17 · Kafka 4 (KRaft) · Flyway · Spring JDBC ·
+**Stack:** Java 25 · Spring Boot 4.2 · PostgreSQL 17 · Kafka 4 (KRaft) · Flyway · Spring JDBC ·
 OAuth2 JWT · Micrometer / Prometheus / Grafana · OpenTelemetry · Testcontainers · jqwik ·
 ArchUnit · k6 · GitHub Actions.
 

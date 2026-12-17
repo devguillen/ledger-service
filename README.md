@@ -11,7 +11,7 @@ documented.
   reverse transactions.
 - Every cent is accounted for by an append-only journal whose postings always sum to zero.
 
-**Stack:** Java 25 · Spring Boot 4.1 · PostgreSQL 17 · Kafka 4 (KRaft) · Flyway · Spring JDBC ·
+**Stack:** Java 25 · Spring Boot 4.2 · PostgreSQL 17 · Kafka 4 (KRaft) · Flyway · Spring JDBC ·
 OAuth2 JWT · Micrometer / Prometheus / Grafana · OpenTelemetry · Testcontainers · jqwik ·
 ArchUnit · k6 · GitHub Actions.
 
