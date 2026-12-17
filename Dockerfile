@@ -7,7 +7,7 @@
 # ---- build: compile and package with the pinned Gradle wrapper ----
 FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 WORKDIR /workspace
-COPY gradlew settings.gradle.kts build.gradle.kts ./
+COPY gradlew gradle.properties settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
 RUN chmod +x gradlew
 # Resolve dependencies in their own layer so source edits do not re-download them.
