@@ -1,31 +1,83 @@
 # Ledger Service
 
-[Português](README.pt-BR.md)
+[![CI](https://github.com/devguillen/ledger-service/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devguillen/ledger-service/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/devguillen/ledger-service/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/devguillen/ledger-service/actions/workflows/codeql.yml)
+![Java 25](https://img.shields.io/badge/Java-25-f89820)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6db33f)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791)
+![Kafka 4](https://img.shields.io/badge/Kafka-4-231f20)
 
-A digital wallet on a **double-entry ledger**. It is built to the standard a payments team at a
-large tech company expects: correct under concurrency, idempotent, auditable, observable, and
-documented.
+**English** · [Português](README.pt-BR.md)
 
-- Customers open accounts and move money between them.
-- Operators (payment rails, back office) deposit, place card-style holds, capture or void them, and
-  reverse transactions.
-- Every cent is accounted for by an append-only journal whose postings always sum to zero.
+The backend of a digital wallet, built on a **double-entry ledger**. Customers open accounts and
+send money to each other; operators deposit, place card-style holds, capture or void them, and
+reverse transactions. The hard part is what it refuses to do: spend the same money twice, pay twice
+on a retry, lose an event, or let a balance drift without anyone noticing.
 
-**Stack:** Java 25 · Spring Boot 4.2 · PostgreSQL 17 · Kafka 4 (KRaft) · Flyway · Spring JDBC ·
-OAuth2 JWT · Micrometer / Prometheus / Grafana · OpenTelemetry · Testcontainers · jqwik ·
-ArchUnit · k6 · GitHub Actions.
+![The bundled Grafana dashboard during the load test](docs/images/grafana.png)
 
-## Why it is interesting
+<sub>The bundled Grafana dashboard during the load test described below.</sub>
+
+## The claims, and the evidence
+
+| Claim | Evidence |
+|---|---|
+| No double spend | 50 withdrawals of 100 hit an account holding 1,000 at the same moment: exactly 10 succeed |
+| A retry never pays twice | 30 identical requests at once: one transaction, 29 replays |
+| Correct under load | 19,800 transfers at 60 per second on a GitHub-hosted runner: 0 errors, p95 of 12 ms, and all 26,600 transactions of the run balance to the cent ([load test](docs/load-test.md)) |
+| Deploys without downtime | A replica of the old version answered 3,001 of 3,001 transfers while the new one migrated the same database |
+| The tests notice mistakes | 192 bugs injected into the domain by mutation testing: 191 caught, and the last one changes nothing |
+| The quick start works | CI starts the whole stack below and runs the demo on every change |
+
+## How it fits together
+
+```mermaid
+flowchart TB
+  client["Customers and operators"] -->|"REST + JWT<br/>Idempotency-Key"| web
+  subgraph service["ledger-service"]
+    direction LR
+    web["Web adapter"] --> app["Use cases"] --> domain["Domain<br/>pure Java"]
+    relay["Outbox relay"]
+  end
+  app -->|"one transaction: balances,<br/>postings, event, key"| pg[("PostgreSQL")]
+  pg --> relay
+  relay -->|"in order,<br/>at least once"| kafka[["Kafka"]]
+```
+
+Everything a request changes commits in **one database transaction**: the balances, the journal
+entry, the event to publish and the idempotency key. ArchUnit keeps the dependencies pointing
+inwards. More diagrams, including the life of a transfer, are in
+[docs/architecture.md](docs/architecture.md); the design spec and the implementation plans are in
+[docs/superpowers](docs/superpowers).
+
+**Short on time? Read these four:**
+
+1. [`JdbcAccountRepository.lockAll`](src/main/java/dev/guillen/ledger/adapters/out/persistence/JdbcAccountRepository.java):
+   the one query that prevents both double spends and deadlocks
+   ([ADR-0002](docs/adr/0002-pessimistic-ordered-row-locking.md) explains why).
+2. [`IdempotencyService`](src/main/java/dev/guillen/ledger/application/idempotency/IdempotencyService.java):
+   why a retry is safe even if the first attempt crashed halfway.
+3. [`ConcurrencyIT`](src/test/java/dev/guillen/ledger/concurrency/ConcurrencyIT.java): the races,
+   run against a real PostgreSQL.
+4. [The load test](docs/load-test.md): how profiling doubled throughput, from 88 to 174 transfers/s.
+
+## The hard problems
 
 | Problem | How it is solved | Proof |
 |---|---|---|
 | Two requests spend the same money | Rows locked with `SELECT … ORDER BY id FOR NO KEY UPDATE` in one DB transaction ([ADR-0002](docs/adr/0002-pessimistic-ordered-row-locking.md)) | `ConcurrencyIT`: 50 parallel withdrawals of 100 from 1,000 → exactly 10 succeed |
 | Deadlocks between opposing transfers | Locks always taken in ascending id order; holds before accounts | Removing the `ORDER BY` makes the test fail with Postgres "deadlock detected" |
 | Retries pay twice | Idempotency key claimed **inside** the business transaction ([ADR-0003](docs/adr/0003-idempotency-semantics.md)) | 30 identical concurrent requests → one transaction, 29 replays |
-| The service guesses what an ambiguous request meant | Strict JSON: an unknown or repeated field, `"100"` or `10.5` for an amount, `42` for a text, or content after the body is `400`, never coerced. Only JSON is read or written, decided before anything happens (`415`/`406`). One `Idempotency-Key` and each query parameter once | `InputValidationApiIT`, `MediaTypesApiIT`, `AccountsApiIT` |
 | Money created or destroyed | Signed postings sum to zero, checked in the domain and again by a deferred DB trigger at commit ([ADR-0004](docs/adr/0004-signed-double-entry-minor-units.md)) | Property-based test: 1,000 random operation sequences keep every invariant |
 | History rewritten | Append-only tables (triggers block `UPDATE`/`DELETE`/`TRUNCATE`); corrections are reversals | `DatabaseGuardsIT` |
 | Events lost, phantom or out of order | Transactional outbox + single-publisher relay to Kafka, at least once, ordered per aggregate ([ADR-0005](docs/adr/0005-transactional-outbox.md)) | `OutboxRelayIT` consumes the real topic |
+
+<details>
+<summary><b>Seven more</b>: strict input, reconciliation, audit trail, rolling upgrades, back pressure, monitoring that cannot go quiet, contract drift</summary>
+
+| Problem | How it is solved | Proof |
+|---|---|---|
+| The service guesses what an ambiguous request meant | Strict JSON: an unknown or repeated field, `"100"` or `10.5` for an amount, `42` for a text, or content after the body is `400`, never coerced. Only JSON is read or written, decided before anything happens (`415`/`406`). One `Idempotency-Key` and each query parameter once | `InputValidationApiIT`, `MediaTypesApiIT`, `AccountsApiIT` |
 | Silent drift | Reconciliation job re-derives all invariants and exports a gauge that alerts | `ReconciliationIT` corrupts a balance and expects the alarm |
 | "Who moved this money?" | Every transaction records who initiated it and every hold who authorized and closed it; the domain cannot build one without an author ([ADR-0007](docs/adr/0007-audit-trail.md)) | `AuditTrailApiIT` |
 | A deploy breaks replicas still on the previous version | Migrations only expand: defaults and a compatibility trigger for the previous version, indexes built `CONCURRENTLY`, constraints added `NOT VALID` and validated later ([runbook](docs/runbook.md#releases-with-migrations)) | `MigrationUpgradeIT` upgrades a populated database, then keeps writing the old way |
@@ -33,8 +85,7 @@ ArchUnit · k6 · GitHub Actions.
 | The safety net fails quietly | Reconciliation and the outbox relay export when they last completed, and alerts fire when they stop; a gauge never shows a healthy 0 it did not measure | `MicrometerLedgerMetricsTest`, `OutboxBacklogTest` |
 | The API drifts unnoticed | The OpenAPI contract is versioned in [docs/openapi.json](docs/openapi.json); any change is a reviewable diff | `OpenApiContractIT` |
 
-Architecture diagrams: [docs/architecture.md](docs/architecture.md). Design spec and
-implementation plan: [docs/superpowers](docs/superpowers).
+</details>
 
 ## Run it
 
@@ -44,6 +95,8 @@ Requirements: Docker. Java 25 is only needed to run the tests outside Docker.
 docker compose up -d --build     # postgres, kafka, identity provider, service, prometheus, grafana
 ./scripts/demo.sh                # end-to-end tour: accounts, deposit, transfer, retry, hold, reversal
 ```
+
+![Output of scripts/demo.sh](docs/images/demo.svg)
 
 | URL | What |
 |---|---|
@@ -100,7 +153,7 @@ published to Kafka: see [docs/events.md](docs/events.md).
 ## Test it
 
 ```bash
-./gradlew check     # needs Docker: formatting, 400+ tests, architecture rules, coverage ≥ 85%
+./gradlew check     # needs Docker: formatting, 460+ tests, architecture rules, coverage ≥ 85%
 ./gradlew pitest    # mutation testing of the domain; fails below 99 %
 ```
 
@@ -150,8 +203,8 @@ ops/                 Prometheus, Grafana and identity provider configuration
 
 ## Scope and next steps
 
-Out of scope on purpose: currency exchange, fees, KYC, a frontend and multi-region. Natural next
-steps, each with a documented path:
+This is a portfolio project: it has never handled real money. Out of scope on purpose: currency
+exchange, fees, KYC, a frontend and multi-region. Natural next steps, each with a documented path:
 
 - sharded settlement accounts for higher deposit throughput (ADR-0002)
 - CDC-based relay (ADR-0005)

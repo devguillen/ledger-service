@@ -69,7 +69,18 @@ file; reconciliation claimed one run per interval; request body limit; strict JS
 - **Steady state on the final build.** At 100/s for 45 s after a warm-up: 94.5/s, 0 % errors
   (4,501 of 4,501), a p50 of 13 ms, a p95 of 22 ms, a p99 of 34 ms and a maximum of 78 ms.
 
-**The knee is about 150 transfers/s on this machine.** Below it, p95 stays under 150 ms. At 200/s
+**On a GitHub-hosted runner, with Spring Boot 4.2.0** (4 vCPUs, 16 GB, the whole stack and k6 on the
+same machine; a different machine, so not comparable with the table above). k6 sent 60 transfers/s
+for 330 s while two loops ran `scripts/demo.sh` without pause, adding deposits, holds, captures and
+reversals:
+
+- 19,800 of 19,800 transfers answered `201`: 0 % errors, a p95 of 12 ms and a p99 of 60 ms.
+- 26,600 transactions were posted in total. Afterwards G1–G4 were 0, the outbox backlog was 0, and
+  all 32,050 events had been published to Kafka.
+
+The dashboard in the README is from this run.
+
+**The knee is about 150 transfers/s on the laptop.** Below it, p95 stays under 150 ms. At 200/s
 the service saturates near 175/s. Requests then queue for a pooled connection, and latency grows
 while the error rate stays at zero.
 
