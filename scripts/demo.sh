@@ -58,11 +58,19 @@ step "Operator reverses the lunch transfer"
 post "$OPERATOR" "/v1/transactions/$T/reversal" '{"reason":"customer dispute"}' | field type
 
 step "Final balances (expected: alice 7900, bob 2100)"
-echo "alice: $(get "$ALICE" "/v1/accounts/$A" | field balance)"
-echo "bob:   $(get "$BOB" "/v1/accounts/$B" | field balance)"
+A_BALANCE=$(get "$ALICE" "/v1/accounts/$A" | field balance)
+B_BALANCE=$(get "$BOB" "/v1/accounts/$B" | field balance)
+echo "alice: $A_BALANCE"
+echo "bob:   $B_BALANCE"
 
 step "Alice's statement, newest first"
 get "$ALICE" "/v1/accounts/$A/entries?limit=10" | "$PY" -c "
 import sys, json
 for e in json.load(sys.stdin)['items']:
     print(f\"{e['type']:<13} {e['amount']:>7} -> {e['balanceAfter']:>7}  {e['description'] or ''}\")"
+
+# CI runs this script too, so a wrong balance must fail it.
+if [ "$A_BALANCE" != 7900 ] || [ "$B_BALANCE" != 2100 ]; then
+  echo "Unexpected balances" >&2
+  exit 1
+fi

@@ -70,7 +70,9 @@ jobs:
           context: .
           push: false
           load: true
-          tags: ledger-service:${{ github.sha }}
+          tags: |
+            ledger-service:${{ github.sha }}
+            ledger-service:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -86,3 +88,14 @@ jobs:
           exit-code: "1"
           # The default 5 minutes include downloading the Java vulnerability database.
           timeout: 10m
+
+      # The README's two commands, on the image just built: the whole stack starts, and the tour
+      # (accounts, deposit, transfer, retry, hold, reversal) ends on the expected balances.
+      - name: docker compose up and scripts/demo.sh
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 300
+          ./scripts/demo.sh
+
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --tail 200
