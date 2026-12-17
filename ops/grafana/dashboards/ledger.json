@@ -59,10 +59,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1)"
+          "expr": "(sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1)"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.01 }
+            ]
+          }
+        }
+      },
       "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
     },
     {
@@ -74,7 +85,9 @@
       "targets": [
         { "refId": "A", "expr": "sum(rate(http_server_requests_seconds_count{uri=~\"/v1/.*\"}[1m]))" }
       ],
-      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "color": { "mode": "fixed", "fixedColor": "blue" } }
+      },
       "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
     },
     {
