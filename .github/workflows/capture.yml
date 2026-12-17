@@ -1,0 +1,62 @@
+name: capture (temporary)
+on:
+  push:
+    branches: [tmp/showcase-capture]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Up
+        run: |
+          for i in 1 2 3; do docker compose build ledger && break; sleep 30; done
+          docker compose up -d --wait --wait-timeout 300
+          docker compose ps
+      - name: Demo
+        run: ./scripts/demo.sh 2>&1 | tee demo.txt
+      - name: Traffic and screenshots
+        run: |
+          mkdir -p shots && cd shots && npm init -y >/dev/null && npm i --silent playwright >/dev/null && npx playwright install --with-deps chromium >/dev/null 2>&1; cd ..
+          docker run --rm --network ledger_default -v "$PWD/k6:/scripts" -e RATE=60 -e DURATION=330s grafana/k6:2.3.0 run --quiet /scripts/transfer-load.js > k6.txt 2>&1 &
+          (end=$((SECONDS+320)); while [ $SECONDS -lt $end ]; do ./scripts/demo.sh >/dev/null 2>&1 || true; done) &
+          (end=$((SECONDS+320)); while [ $SECONDS -lt $end ]; do ./scripts/demo.sh >/dev/null 2>&1 || true; done) &
+          sleep 300
+          cat > shots/s.js <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const b = await chromium.launch();
+            const p = await b.newPage({ viewport: { width: 1600, height: 1180 }, deviceScaleFactor: 1.5, colorScheme: 'dark' });
+            const uid = require('../ops/grafana/dashboards/ledger.json').uid;
+            await p.goto(`http://localhost:13000/d/${uid}?orgId=1&from=now-4m&to=now&kiosk&theme=dark`);
+            await p.waitForTimeout(15000);
+            await p.screenshot({ path: 'shots/grafana.png' });
+            const q = await b.newPage({ viewport: { width: 1400, height: 1150 }, deviceScaleFactor: 1.5 });
+            await q.goto('http://localhost:18080/swagger-ui.html');
+            await q.waitForTimeout(8000);
+            await q.screenshot({ path: 'shots/swagger.png' });
+            await b.close();
+          })();
+          JS
+          node shots/s.js
+          wait
+          cat k6.txt | tail -40
+      - name: Invariants
+        run: |
+          sleep 5
+          q() { docker compose exec -T postgres psql -U ledger -d ledger -At -c "$1"; }
+          echo "R transactions=$(q "select count(*) from ledger_transactions") postings=$(q "select count(*) from postings") pending=$(q "select count(*) from outbox_events where published_at is null") published=$(q "select count(*) from outbox_events where published_at is not null")"
+          echo "R G1=$(q "select count(*) from accounts a left join (select account_id, sum(amount) total from postings group by account_id) p on p.account_id=a.id where a.balance <> coalesce(p.total,0)")"
+          echo "R G2=$(q "select count(*) from (select currency from accounts group by currency having sum(balance) <> 0) x")"
+          echo "R G3=$(q "select count(*) from accounts where type='CUSTOMER' and (balance < 0 or balance - held_amount < 0)")"
+          echo "R G4=$(q "select count(*) from accounts a left join (select account_id, sum(amount) total from holds where status='ACTIVE' group by account_id) h on h.account_id=a.id where a.held_amount <> coalesce(h.total,0)")"
+          echo "R cpu=$(nproc) mem=$(free -g | awk '/Mem/{print $2}')"
+      - name: Dump
+        if: always()
+        run: |
+          echo "@@BEGIN demo"; base64 -w 800 demo.txt; echo "@@END demo"
+          for f in grafana; do echo "@@BEGIN $f"; base64 -w 4000 shots/$f.png; echo "@@END $f"; done
+      - if: failure()
+        run: docker compose logs --tail 80
