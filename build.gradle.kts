@@ -35,7 +35,7 @@ dependencyManagement {
         dependency("at.yawk.lz4:lz4-java:1.16.0")
         // CVE-2026-108106 and CVE-2026-93451, in the snappy-java 1.1.10.7 that kafka-clients brings.
         // Remove once kafka-clients depends on 1.1.10.9 or later.
-        dependency("org.xerial.snappy:snappy-java:1.1.10.12")
+        dependency("org.xerial.snappy:snappy-java:1.1.10.13")
     }
 }
 
